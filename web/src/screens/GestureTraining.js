@@ -95,7 +95,7 @@ export const GestureTraining = {
                 <div class="progress-bar__fill" style="width: 0%;" id="gesture-progress"></div>
               </div>
               <p class="text-primary" style="font-size: var(--text-xs); margin-bottom: var(--space-md); width: 100%; text-align: center;">
-                <span id="progress-label">0 / 20</span> &mdash; Minimum samples
+                <span id="progress-label">0 / 200</span> &mdash; Minimum samples
               </p>
 
               <button class="gesture-record-btn" id="btn-record" style="width: 100%; animation: fadeInUp 0.4s ease 0.25s forwards;">
@@ -150,7 +150,7 @@ export const GestureTraining = {
       e.stopPropagation();
       backBtn.removeEventListener('touchend', handleBack);
       backBtn.removeEventListener('click', handleBack);
-      try { await gestureController.saveModel({ syncToServer: true }); } catch (e) { console.warn('[GestureTraining] saveModel on back failed:', e); }
+      try { await gestureController.saveModel(); } catch (e) { console.warn('[GestureTraining] saveModel on back failed:', e); }
       try { gestureController.stopCamera(); } catch (e) { console.warn('[GestureTraining] stopCamera on back failed:', e); }
       if (window.__screenManager.canGoBack()) {
         window.__screenManager.back();
@@ -187,7 +187,7 @@ export const GestureTraining = {
             ⚠ Camera access was denied or unavailable.
           </p>
           <p style="color:#a89b8c; font-family:'GigaSaturn',sans-serif; font-size:clamp(0.6rem,1.5vw,0.75rem); line-height:1.6;">
-            To use gesture controls, allow camera access in your browser settings, then refresh this page.
+            Play with the keyboard or on-screen arrows, or open the game in your browser and allow camera access.
           </p>
         </div>
       `;
@@ -240,8 +240,8 @@ export const GestureTraining = {
       gestureController.startRecording(this.activeDir);
     };
 
-    const stopRec = (e) => {
-      if(e) e.preventDefault();
+    const stopRec = () => {
+      if (!gestureController.isRecording) return;
       recordBtn.classList.remove('recording');
       recordBtn.textContent = 'Hold to Record';
       gestureController.stopRecording();
@@ -253,6 +253,12 @@ export const GestureTraining = {
     window.addEventListener('mouseup', stopRec); // Catch release outside
     recordBtn.addEventListener('touchstart', startRec);
     window.addEventListener('touchend', stopRec);
+    window.addEventListener('touchcancel', stopRec);
+    this.removeRecordListeners = () => {
+      window.removeEventListener('mouseup', stopRec);
+      window.removeEventListener('touchend', stopRec);
+      window.removeEventListener('touchcancel', stopRec);
+    };
 
     // Event listener for incoming sample counts
     this.unsubSampleAdded = state.on('gesture:sampleAdded', (data) => {
@@ -331,6 +337,7 @@ export const GestureTraining = {
   },
 
   onLeave() {
+    this.removeRecordListeners?.();
     if (this.unsubSampleAdded) this.unsubSampleAdded();
     if (this.unsubGestureDetected) this.unsubGestureDetected();
 
@@ -343,6 +350,7 @@ export const GestureTraining = {
 
     gestureController.isTesting = false;
     gestureController.stopRecording();
+    gestureController.stopCamera();
     // Safety sync
     gestureController.saveModel();
   },
@@ -378,7 +386,7 @@ export const GestureTraining = {
       const pct = Math.min((count / target) * 100, 100);
       progressFill.style.width = `${pct}%`;
       let color, quality;
-      if (count >= 1000)      { color = 'var(--accent-green)';  quality = 'Good'; }
+      if (count >= 1000)      { color = 'var(--accent-green)';  quality = 'Best'; }
       else if (count >= 500)  { color = 'var(--accent-gold)';   quality = 'Recommended'; }
       else if (count >= 200)  { color = 'linear-gradient(90deg, var(--accent-orange), var(--accent-gold))'; quality = 'Minimum'; }
       else                    { color = 'var(--accent-red, #ef4444)'; quality = 'Need more'; }
@@ -784,7 +792,7 @@ export const GestureTraining = {
   },
 
   async _completeTutorial() {
-    await gestureController.saveModel({ syncToServer: true });
+    await gestureController.saveModel();
     state.set('gestureSetupComplete', true);
     state.set('selectedControl', 'gesture');
     await state.saveGestureSetupState();

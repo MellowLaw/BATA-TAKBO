@@ -58,24 +58,10 @@ export class CameraManager {
       this.video.muted = true;
       this.video.playsInline = true;
       
-      return new Promise((resolve) => {
-        const onReady = () => {
-          this.video.play().then(() => {
-            this.isActive = true;
-            resolve();
-          }).catch(e => {
-            console.error('Video play error:', e);
-            resolve(); // Resolve anyway so it doesn't hang forever
-          });
-        };
-
-        if (this.video.readyState >= 1) { // HAVE_METADATA or higher
-          onReady();
-        } else {
-          this.video.onloadedmetadata = onReady;
-        }
-      });
+      await this.video.play();
+      this.isActive = true;
     } catch (err) {
+      this.stop();
       console.error('Camera access failed:', err);
       throw new Error('Could not access camera. Please check permissions.');
     }

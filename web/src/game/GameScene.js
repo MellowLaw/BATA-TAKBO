@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import { state } from '../utils/StateManager.js';
+import { chapterTotal, endlessPoints, nextCombo } from './Scoring.js';
 import { Grid } from './Grid.js';
 import { Player } from './Player.js';
 import { Boss } from './Boss.js';
@@ -22,13 +23,18 @@ export class GameScene extends Phaser.Scene {
     this.chapterScore = 0; // Live score for regular chapters
     this.endlessScore = 0;
     this.endlessWaves = 0;
-    this.endlessPerfectWaves = 0;
+    this.runMs = 0;
     this.endlessTilesCollected = 0;
     this.endlessCombo = 1;         // combo multiplier, grows on perfect waves
-    this._endlessLastPlayerHp = 6; // track for perfect wave
   }
 
   preload() {
+    this.missingTextures = [];
+    this.load.on('progress', fraction => state.emit('game:progress', fraction));
+    this.load.on('loaderror', file => {
+      // Missing audio should not block browsers with limited codec support.
+      if (file.type !== 'audio') this.missingTextures.push(file.key);
+    });
     this.cameras.main.setBackgroundColor('#0a0a1a');
     if (this.chapterId === 2) {
       this.load.image('grid_bg', '/assets/ui/game-ui/grid2.png');
@@ -83,15 +89,10 @@ export class GameScene extends Phaser.Scene {
         this.load.spritesheet('boss_idle', '/assets/entity/boss/chapter1/chapter-1-idle-sprite.png', { frameWidth: 288, frameHeight: 162 });
         this.load.spritesheet('boss_ult_attack', '/assets/entity/boss/chapter1/chapter-1-attack-sprite.png', { frameWidth: 336, frameHeight: 189 });
 
-        // Phase 5: Dynamic Loading of Custom Blood/Gore Sequence Projectiles
-        for (let i = 0; i <= 14; i++) {
-          this.load.image(`dark_blood_${i}`, `/assets/projectiles/chapter-1/dark-blood/1_${i}.png`);
-        }
+        // Two vertical strips preserve the 75 original frames in playback order.
+        this.load.spritesheet('dark_blood_0', '/assets/projectiles/chapter-1/dark-blood.png', { frameWidth: 16, frameHeight: 16 });
+        this.load.spritesheet('blood_splat_000', '/assets/projectiles/chapter-1/blood-splat.png', { frameWidth: 32, frameHeight: 32 });
         this.load.spritesheet('blood_chem', '/assets/projectiles/chapter-1/blood_chem.png', { frameWidth: 1540, frameHeight: 93 });
-        for (let i = 0; i <= 59; i++) {
-          const str = i.toString().padStart(3, '0');
-          this.load.image(`blood_splat_${str}`, `/assets/projectiles/chapter-1/blood-splat/1_${str}.png`);
-        }
         this.load.spritesheet('ch1_eye', '/assets/projectiles/chapter-1/eye/eyeball.png', { frameWidth: 64, frameHeight: 64 });
         this.load.spritesheet('eye_explosion', '/assets/fx/eye_explosion.png', { frameWidth: 96, frameHeight: 96 });
         this.load.image('ch1_hand1', '/assets/projectiles/chapter-1/hands-1.png');
@@ -194,7 +195,7 @@ export class GameScene extends Phaser.Scene {
       this.load.spritesheet('ch3_nemo_tiltdn', '/assets/projectiles/chapter-3/Nemo-Fish/normal-actions/normaltiltdownchomp.PNG', { frameWidth: 64, frameHeight: 64 });
       this.load.spritesheet('ch3_nemo_tiltup', '/assets/projectiles/chapter-3/Nemo-Fish/normal-actions/normaltiltupchomp.png',   { frameWidth: 64, frameHeight: 64 });
 
-      // Snake (448x128 → 2 rows × 7 cols = 14 frames of 64x64, faces LEFT)
+      // Snake (448x128 → 2 rows — 7 cols = 14 frames of 64x64, faces LEFT)
       this.load.spritesheet('ch3_snake', '/assets/projectiles/chapter-3/Snake/snake.png', { frameWidth: 64, frameHeight: 64 });
 
       // Siren Sisters (128x128 per frame)
@@ -203,12 +204,12 @@ export class GameScene extends Phaser.Scene {
       this.load.spritesheet('ch3_siren3_idle',    '/assets/projectiles/chapter-3/Siren3/Idle.png',    { frameWidth: 128, frameHeight: 128 });
       this.load.spritesheet('ch3_siren3_special', '/assets/projectiles/chapter-3/Siren3/Special.png', { frameWidth: 128, frameHeight: 128 });
 
-      // Cthulhu (2880x784 → 15 cols × 7 rows of 192x112)
+      // Cthulhu (2880x784 → 15 cols — 7 rows of 192x112)
       this.load.spritesheet('ch3_cthulhu', '/assets/projectiles/chapter-3/cthulu.png', { frameWidth: 96, frameHeight: 56 });
 
 
 
-      // Water Beam Spells — pixel-accurate
+      // Water Beam Spells —” pixel-accurate
       // darkbolt: 768x88 → 12 frames of 64x88
       // firebomb: 960x64 → 15 frames of 64x64
       // lightning: 704x128 → 11 frames of 64x128
@@ -226,7 +227,7 @@ export class GameScene extends Phaser.Scene {
       this.load.spritesheet('ch3_waterbeam',  '/assets/projectiles/chapter-3/water-beams/water-beam.png',  { frameWidth: 63, frameHeight: 32 });
       this.load.spritesheet('ch3_waterbeam2', '/assets/projectiles/chapter-3/water-beams/water-beam2.png', { frameWidth: 48, frameHeight: 32 });
       this.load.spritesheet('ch3_waterburst', '/assets/projectiles/chapter-3/water-beams/water-burst.png', { frameWidth: 63, frameHeight: 48 });
-      // Multi-directional beam swirl (6 cols × 5 rows = 30 frames of 32×32)
+      // Multi-directional beam swirl (6 cols — 5 rows = 30 frames of 32—32)
       this.load.spritesheet('ch3_beam_multidir', '/assets/projectiles/chapter-3/water-beams/ch3_beam_swirl.png', { frameWidth: 32, frameHeight: 32 });
       this.load.spritesheet('ch3_light_showers', '/assets/projectiles/chapter-3/water-beams/light_showers.png', { frameWidth: 64, frameHeight: 64 });
       // Ultimate effect - DitheredFire 6 cols x 5 rows = 30 frames
@@ -298,7 +299,7 @@ export class GameScene extends Phaser.Scene {
 
     this.load.spritesheet('lightning_burst', '/assets/fx/lightning_burst.png', { frameWidth: 64, frameHeight: 64 });
 
-    // Boss HP bar — MinimumDamage sheet (64x16, 50 frames: frame 0 = full, frame 49 = empty, top-to-bottom)
+    // Boss HP bar —” MinimumDamage sheet (64x16, 50 frames: frame 0 = full, frame 49 = empty, top-to-bottom)
     this.load.spritesheet('boss_hp_bar', '/assets/ui/game-ui/minimum-damage/MinimumDamage-Sheet.png', { frameWidth: 64, frameHeight: 16 });
     this.load.spritesheet('villain_hp_up', '/assets/fx/villain_hpUP.png', { frameWidth: 64, frameHeight: 64 });
 
@@ -313,10 +314,19 @@ export class GameScene extends Phaser.Scene {
 
     // Load player voice overs based on character gender
     audioManager.loadPlayerVO(this, this.character);
+    this.requiredTextures = Array.from(this.load.list)
+      .filter(file => file.type === 'image' || file.type === 'spritesheet')
+      .map(file => file.key);
   }
 
   create() {
-    const { width, height } = this.scale;
+    // A corrupt image can return HTTP 200 and still fail to decode.
+    if (this.missingTextures.length || this.requiredTextures.some(key => !this.textures.exists(key))) {
+      this.scene.pause();
+      state.emit('game:load_failed', this.missingTextures);
+      return;
+    }
+    const { width, height } = this.game.config;
 
     // Initialize AudioManager with this scene
     audioManager.init(this);
@@ -355,6 +365,10 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
+    const releaseGesture = () => this.unsubGesture?.();
+    this.events.once('shutdown', releaseGesture);
+    this.events.once('destroy', releaseGesture);
+
     // Legacy chapterId=4 endless (unused path kept for safety)
     const isLegacyEndless = this.chapterId === 4;
 
@@ -390,10 +404,7 @@ export class GameScene extends Phaser.Scene {
       this.player.maxHp = 3;
     }
 
-    // Admin Test Mode: resolve before Boss starts so attackId is set in time
-    this._adminCheckReady = this._checkAdminTestMode();
-
-    // 3. Initialize Boss (attack logic only — sprite lives in HUDScene)
+    // 3. Initialize Boss (attack logic only —” sprite lives in HUDScene)
     this.boss = new Boss(this, this.grid, this.isTutorial);
     if (isLegacyEndless || this.isEndless) {
       this.boss.hp = Infinity;
@@ -435,12 +446,10 @@ export class GameScene extends Phaser.Scene {
         this.anims.create({ key: 'anim_ult_loop', frames: this.anims.generateFrameNumbers('ult_loop', { start: 0, end: 4 }), frameRate: 10, repeat: -1 });
         this.anims.create({ key: 'anim_ult_end', frames: this.anims.generateFrameNumbers('ult_end', { start: 0, end: 5 }), frameRate: 10, repeat: 0 });
 
-        let dbFrames = [];
-        for (let i = 0; i <= 14; i++) dbFrames.push({ key: `dark_blood_${i}` });
+        const dbFrames = this.anims.generateFrameNumbers('dark_blood_0', { start: 0, end: 14 });
         this.anims.create({ key: 'anim_dark_blood', frames: dbFrames, frameRate: 15, repeat: -1 });
 
-        let splatFrames = [];
-        for (let i = 0; i <= 59; i++) splatFrames.push({ key: `blood_splat_${i.toString().padStart(3, '0')}` });
+        const splatFrames = this.anims.generateFrameNumbers('blood_splat_000', { start: 0, end: 59 });
         this.anims.create({ key: 'anim_blood_splat', frames: splatFrames, frameRate: 30, repeat: 0 });
       }
 
@@ -463,14 +472,14 @@ export class GameScene extends Phaser.Scene {
         this.anims.create({ key: 'anim_ch2_golem_die', frames: this.anims.generateFrameNumbers('ch2_golem_die', { start: 0, end: 12 }), frameRate: 14, repeat: 0 });
         this.anims.create({ key: 'anim_ch2_notes', frames: this.anims.generateFrameNumbers('ch2_notes', { start: 0, end: 16 }), frameRate: 18, repeat: 0 });
 
-        // Plant melee — Plant3_Attack.png row order:
+        // Plant melee —” Plant3_Attack.png row order:
         // Row 1 (0-6)  = down, Row 2 (7-13) = UP, Row 3 (14-20) = left, Row 4 (21-27) = right
         this.anims.create({ key: 'anim_ch2_plant_melee_down',  frames: this.anims.generateFrameNumbers('ch2_plant_melee', { start: 0,  end: 6  }), frameRate: 12, repeat: 0 });
         this.anims.create({ key: 'anim_ch2_plant_melee_up',    frames: this.anims.generateFrameNumbers('ch2_plant_melee', { start: 7,  end: 13 }), frameRate: 12, repeat: 0 });
         this.anims.create({ key: 'anim_ch2_plant_melee_left',  frames: this.anims.generateFrameNumbers('ch2_plant_melee', { start: 14, end: 20 }), frameRate: 12, repeat: 0 });
         this.anims.create({ key: 'anim_ch2_plant_melee_right', frames: this.anims.generateFrameNumbers('ch2_plant_melee', { start: 21, end: 27 }), frameRate: 12, repeat: 0 });
 
-        // Plant ranged — Plant1_Attack.png row order:
+        // Plant ranged —” Plant1_Attack.png row order:
         // Row 3 (14-20) = facing LEFT, Row 4 (21-27) = facing RIGHT
         this.anims.create({ key: 'anim_ch2_plant_ranged_down',  frames: this.anims.generateFrameNumbers('ch2_plant_ranged', { start: 0,  end: 6  }), frameRate: 12, repeat: 0 });
         this.anims.create({ key: 'anim_ch2_plant_ranged_up',    frames: this.anims.generateFrameNumbers('ch2_plant_ranged', { start: 7,  end: 13 }), frameRate: 12, repeat: 0 });
@@ -500,7 +509,7 @@ export class GameScene extends Phaser.Scene {
         // Smoke (13 frames of 64x64)
         this.anims.create({ key: 'anim_ch3_smoke', frames: this.anims.generateFrameNumbers('ch3_smoke_spawn', { start: 0, end: 12 }), frameRate: 18, repeat: 0 });
 
-        // Bat – IdleFly: 9 frames; Attack: 8 frames
+        // Bat —“ IdleFly: 9 frames; Attack: 8 frames
         this.anims.create({ key: 'anim_ch3_bat_fly', frames: this.anims.generateFrameNumbers('ch3_bat_fly', { start: 0, end: 8 }), frameRate: 15, repeat: -1 });
         this.anims.create({ key: 'anim_ch3_bat_hit', frames: this.anims.generateFrameNumbers('ch3_bat_hit', { start: 0, end: 7 }), frameRate: 18, repeat: 0 });
 
@@ -528,7 +537,7 @@ export class GameScene extends Phaser.Scene {
         // Explosion2 (18 frames)
         this.anims.create({ key: 'anim_ch3_explosion2', frames: this.anims.generateFrameNumbers('ch3_explosion2', { start: 0, end: 17 }), frameRate: 15, repeat: 0 });
 
-        // Nemo – all 64x64, 4 frames each (2x2 grids)
+        // Nemo —“ all 64x64, 4 frames each (2x2 grids)
         this.anims.create({ key: 'anim_ch3_nemo',        frames: this.anims.generateFrameNumbers('ch3_nemo_swim',   { start: 0, end: 3 }), frameRate: 12, repeat: -1 });
         this.anims.create({ key: 'anim_ch3_nemo_chomp',  frames: this.anims.generateFrameNumbers('ch3_nemo_chomp',  { start: 0, end: 3 }), frameRate: 14, repeat: 0 });
         this.anims.create({ key: 'anim_ch3_nemo_diagdn', frames: this.anims.generateFrameNumbers('ch3_nemo_diagdn', { start: 0, end: 3 }), frameRate: 12, repeat: -1 });
@@ -536,7 +545,7 @@ export class GameScene extends Phaser.Scene {
         this.anims.create({ key: 'anim_ch3_nemo_tiltdn', frames: this.anims.generateFrameNumbers('ch3_nemo_tiltdn', { start: 0, end: 3 }), frameRate: 14, repeat: 0 });
         this.anims.create({ key: 'anim_ch3_nemo_tiltup', frames: this.anims.generateFrameNumbers('ch3_nemo_tiltup', { start: 0, end: 3 }), frameRate: 14, repeat: 0 });
 
-        // Snake – 2 rows x 7 cols = 14 frames of 64x64, faces LEFT
+        // Snake —“ 2 rows x 7 cols = 14 frames of 64x64, faces LEFT
         this.anims.create({ key: 'anim_ch3_snake', frames: this.anims.generateFrameNumbers('ch3_snake', { start: 0, end: 13 }), frameRate: 12, repeat: -1 });
 
         // Sirens
@@ -566,7 +575,7 @@ export class GameScene extends Phaser.Scene {
         this.anims.create({ key: 'anim_ch3_waterbeam2',  frames: this.anims.generateFrameNumbers('ch3_waterbeam2',  { start: 0, end: 3  }), frameRate: 12, repeat: -1 });
         // waterburst: 6 frames, plays once
         this.anims.create({ key: 'anim_ch3_waterburst',  frames: this.anims.generateFrameNumbers('ch3_waterburst',  { start: 0, end: 5  }), frameRate: 15, repeat: 0 });
-        // Multi-directional beam swirl (6×5 = 30 frames)
+        // Multi-directional beam swirl (6—5 = 30 frames)
         this.anims.create({ key: 'anim_ch3_beam_multidir', frames: this.anims.generateFrameNumbers('ch3_beam_multidir', { start: 0, end: 29 }), frameRate: 12, repeat: -1 });
         this.anims.create({ key: 'anim_ch3_light_showers', frames: this.anims.generateFrameNumbers('ch3_light_showers', { start: 0, end: 11 }), frameRate: 15, repeat: 0 });
         // DitheredFire ultimate effect - 30 frames, loops continuously
@@ -604,22 +613,49 @@ export class GameScene extends Phaser.Scene {
     this.events.on('projectile:landed', (col, row) => {
       // Play chapter-specific impact SFX
       audioManager.playImpact(this.chapterId);
-      if (this.player.col === col && this.player.row === row) {
+      const dist = Math.abs(this.player.col - col) + Math.abs(this.player.row - row);
+      if (dist === 0) {
         this.player.takeDamage();
+      } else if (dist === 1) {
+        // Near-miss on a horizontal projectile —” graze!
+        this.events.emit('graze');
+      }
+    });
+
+    // GRAZE reward (endless): surviving right next to danger pays out.
+    // Hooked at the two universal chokepoints —” resolving telegraphs
+    // (Grid.telegraph emits 'graze') and landed projectiles. Capped per wave
+    // so it can't be farmed.
+    this._grazesThisWave = 0;
+    this.events.on('graze', () => {
+      if (!this.isEndless || this.isGameOver || this.player.hp <= 0) return;
+      if (this._grazesThisWave >= 10) return;
+      this._grazesThisWave++;
+      const pts = endlessPoints(25, this.endlessCombo, 0, this._scoreMultiplier());
+      this.endlessScore += pts;
+      const hud = this.scene.get('HUDScene');
+      if (hud && hud.updateScore) hud.updateScore(this.endlessScore);
+      if (this.player && this.player.sprite && !this.isTutorial) {
+        const pos = this.grid.getPixelPosition(this.player.col, this.player.row);
+        const txt = this.add.text(pos.x, pos.y - 45, `+${pts} GRAZE`, {
+          fontFamily: 'VCR', fontSize: '13px', color: '#7fdfff', stroke: '#000', strokeThickness: 3
+        }).setOrigin(0.5).setDepth(600).setAlpha(0.9);
+        this.tweens.add({ targets: txt, y: txt.y - 28, alpha: 0, duration: 800, onComplete: () => txt.destroy() });
       }
     });
 
     this.events.on('damageTile:spawned', (col, row) => {
       this.goldenTile = { col, row };
+      this._goldenTileSpawnedAt = this.runMs; // rush-bonus reference point
       const pos = this.grid.getPixelPosition(col, row);
 
-      // 1. Play smoke intro (1050ms total at 20fps × 21 frames)
+      // 1. Play smoke intro (1050ms total at 20fps — 21 frames)
       if (this.chapterId === 1) audioManager.play('sfx_smoke');
       const smoke = this.add.sprite(pos.x, pos.y, 'smoke_up')
         .setDisplaySize(this.grid.tileSize * 1.4, this.grid.tileSize * 1.4)
         .setDepth(16)
         .play('anim_smoke_up');
-      // Smoke self-destructs when done — no waiting needed
+      // Smoke self-destructs when done —” no waiting needed
       smoke.once('animationcomplete', () => smoke.destroy());
 
       // 2. Emerge attack_up at the MIDPOINT of the smoke (525ms) while smoke is still playing
@@ -680,6 +716,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.events.on('player:moved', (col, row) => {
+      if (this.isGameOver || this.player.hp <= 0) return;
       if (this.goldenTile && this.goldenTile.col === col && this.goldenTile.row === row) {
         if (this.goldenTile.sprite) {
           this.tweens.killTweensOf([this.goldenTile.sprite, this.goldenTile.glow]);
@@ -706,7 +743,6 @@ export class GameScene extends Phaser.Scene {
         this._spawnPickupBurst(hitPos.x, hitPos.y);
         this.launchAttackParticles(hitPos.x, hitPos.y);
         this.goldenTile = null;
-        this.grid.render();
       }
       // Check for chest collision
       if (this.grid.hasChestAt(col, row)) {
@@ -744,7 +780,7 @@ export class GameScene extends Phaser.Scene {
       const px = this.player.sprite.x;
       const py = this.player.sprite.y;
 
-      // Show lives up effect — starts at player center, floats upward while animating
+      // Show lives up effect —” starts at player center, floats upward while animating
       const fx = this.add.sprite(px, py, 'lives_up').play('anim_lives_up').setDepth(300);
       fx.setScale(0.8);
       const animDuration = (23 / 18) * 1000; // 23 frames at 18fps
@@ -832,7 +868,7 @@ export class GameScene extends Phaser.Scene {
       // ── Pick a random power-up within the rarity tier ──
 
       if (rarity === 8) {
-        // Cursed chest — heals the boss!
+        // Cursed chest —” heals the boss!
         if (this.boss && this.boss.heal) {
           this.boss.heal(1);
         }
@@ -847,22 +883,27 @@ export class GameScene extends Phaser.Scene {
       }
 
       const pools = [
-        // Common (rarity 0) — grey
+        // Common (rarity 0) —” grey glow
         [
           { name: 'SPEED BOOST', apply: () => this._applyBuff('speed', 5000) },
           { name: 'SIGHT', apply: () => this._applyBuff('sight', 7000) },
           { name: 'COUNTER', apply: () => this._applyBuff('counter', 0) },
+          { name: 'SECOND WIND', apply: () => this._applyBuff('secondwind', 0) },
+          { name: 'PURIFY', apply: () => this._applyBuff('purify', 0) },
         ],
-        // Rare (rarity 1) — blue
+        // Rare (rarity 1) —” blue glow
         [
           { name: 'TRIPLE DASH', apply: () => this._applyBuff('dash', 3) },
           { name: 'OVERCLOCK', apply: () => this._applyBuff('overclock', 8000) },
+          ...(this.isEndless ? [{ name: 'COMBO SHIELD', apply: () => this._applyBuff('comboshield', 0) }] : []),
         ],
-        // Legendary (rarity 2) — gold
+        // Legendary (rarity 2) — gold glow
+        // (OVERLOAD is endless-only: its wave budget only decrements there)
         [
-          { name: 'INVINCIBILITY', apply: () => this._applyBuff('invincible', 5000) },
-          { name: 'TIME STOP', apply: () => this._applyBuff('timestop', 3000) },
+          { name: 'INVINCIBILITY', apply: () => this._applyBuff('invincible', 6000) },
+          { name: 'TIME STOP', apply: () => this._applyBuff('timestop', 4000) },
           { name: 'BLINK', apply: () => this._applyBuff('blink', 0) },
+          ...(this.isEndless ? [{ name: 'OVERLOAD', apply: () => this._applyBuff('overload', 10) }] : []),
         ],
       ];
 
@@ -889,15 +930,16 @@ export class GameScene extends Phaser.Scene {
     this.events.on('boss:damaged', (current, max) => {
       // Play boss hit SFX
       audioManager.play(`sfx_melee_hit`);
-      const hud = this.scene.get('HUDScene');
-      if (hud && hud.updateBossHp) hud.updateBossHp(current, max);
 
-      if (this.chapterId === 1 && current <= 600 && !this._horizontalProjectilesStarted) {
+
+      if (this.chapterId === 1 && current <= max * 0.6 && !this._horizontalProjectilesStarted) {
         this._horizontalProjectilesStarted = true;
         this.queueHorizontalProjectile();
       }
-      // Revenge Ultimate: 2s after player damages boss
-      if (this.chapterId === 1 && !this._ultCooldown && !this.isGameOver) {
+      // Revenge Ultimate: 2s after player damages boss (never in the tutorial —”
+      // the 9999HP tutorial boss emits boss:damaged on golden-tile pickups and
+      // must not punish the player mid-lesson)
+      if (this.chapterId === 1 && !this.isTutorial && !this._ultCooldown && !this.isGameOver) {
         this._ultCooldown = true;
         this.time.delayedCall(2000, () => {
           if (!this.isGameOver && this.boss && this.boss.hp > 0) this._triggerUltimate();
@@ -948,49 +990,76 @@ export class GameScene extends Phaser.Scene {
       this.showGameOver(true);
     });
 
-    this.events.on('inf:wave', (waveNum, speed) => {
-      if (!this.isEndless) return;
+    // A wave is survived only when the next one starts.
+    this.events.on('inf:complete', waveNum => {
+      if (!this.isEndless || this.isGameOver || waveNum <= this.endlessWaves) return;
       this.endlessWaves = waveNum;
-      const displayWaves = this.endlessWaves;
       const hud = this.scene.get('HUDScene');
-      // Perfect wave: player took no damage this wave → grow combo streak (cap ×5.0)
-      if (this.player && this.player.hp >= this._endlessLastPlayerHp) {
-        this.endlessPerfectWaves++;
-        this.endlessCombo = Math.min(5.0, 1.0 + this.endlessPerfectWaves * 0.2);
-      } else {
-        // Took damage — reset streak back to 1x
-        this.endlessCombo = 1.0;
-        this.endlessPerfectWaves = 0;
+      // Perfect wave: player took no damage this wave (explicit flag —” HP
+      // comparisons are fooled by mid-wave healing from bawang/rubies)
+      const tookDamage = !!(this.player && this.player.tookDamageThisWave);
+      if (this.player) this.player.tookDamageThisWave = false;
+
+      // COMBO SHIELD: consume the charge —” HP was lost but combo is preserved
+      let shieldSavedCombo = false;
+      if (tookDamage && this.player && this.player.hasComboShield) {
+        this.player.hasComboShield = false;
+        shieldSavedCombo = true;
+        if (this._comboShieldRing && this._comboShieldRing.active) this._comboShieldRing.destroy();
+        this.events.emit('buff:remove', 'comboshield');
+        if (this.player.sprite) {
+          const pos = this.grid.getPixelPosition(this.player.col, this.player.row);
+          const txt = this.add.text(pos.x, pos.y - 60, 'SHIELD!', {
+            fontFamily: 'VCR', fontSize: '16px', color: '#66aaff', stroke: '#000', strokeThickness: 4
+          }).setOrigin(0.5).setDepth(600);
+          this.tweens.add({ targets: txt, y: txt.y - 35, alpha: 0, duration: 1000, onComplete: () => txt.destroy() });
+        }
       }
-      this._endlessLastPlayerHp = this.player ? this.player.hp : 6;
-      // Add 100 points per wave × combo — score only ever goes up
-      this.endlessScore += Math.floor(100 * this.endlessCombo);
-      if (hud && hud.updateScore) hud.updateScore(this.endlessScore);
-      if (hud && hud.updateInfWave) hud.updateInfWave(displayWaves, this.endlessCombo, speed);
+
+      this.endlessCombo = nextCombo(this.endlessCombo, tookDamage, shieldSavedCombo);
+      this._grazesThisWave = 0;
+      this.endlessScore += endlessPoints(100, this.endlessCombo, waveNum, this._scoreMultiplier());
+      hud?.updateScore(this.endlessScore);
+
+      // OVERLOAD: tick the wave budget down; end when it runs out
+      if ((this._overloadWavesLeft || 0) > 0) {
+        this._overloadWavesLeft--;
+        if (this._overloadWavesLeft === 0) {
+          if (this._overloadAura && this._overloadAura.active) {
+            this.tweens.killTweensOf(this._overloadAura);
+            this._overloadAura.destroy();
+          }
+          this.events.emit('buff:remove', 'overload');
+        } else {
+          this.events.emit('buff:update', { id: 'overload', label: `OVRD ${this._overloadWavesLeft}` });
+        }
+      }
+
     });
 
-    // Endless mode: sword pickup gives flat bonus × combo — always additive
+    this.events.on('inf:wave', (wave, speed) => {
+      this.scene.get('HUDScene')?.updateInfWave(wave, this.endlessCombo, speed);
+    });
+
+    // Endless mode: sword pickup gives bonus — combo — depth multiplier,
+    // plus a +50% RUSH bonus for grabbing it within 3s of spawning.
     this.events.on('damageTile:collected', () => {
       if (!this.isEndless) return;
       this.endlessTilesCollected++;
-      this.endlessScore += Math.floor(500 * this.endlessCombo);
+      let tileScore = endlessPoints(500, this.endlessCombo, this.boss.waveCount, this._scoreMultiplier());
+      const rushed = this.runMs - this._goldenTileSpawnedAt <= 3000;
+      if (rushed) tileScore = Math.floor(tileScore * 1.5);
+      this.endlessScore += tileScore;
       const hud = this.scene.get('HUDScene');
       if (hud && hud.updateScore) hud.updateScore(this.endlessScore);
+      if (rushed && this.player && this.player.sprite) {
+        const pos = this.grid.getPixelPosition(this.player.col, this.player.row);
+        const txt = this.add.text(pos.x, pos.y - 60, 'RUSH! +50%', {
+          fontFamily: 'VCR', fontSize: '16px', color: '#ffd700', stroke: '#000', strokeThickness: 4
+        }).setOrigin(0.5).setDepth(600);
+        this.tweens.add({ targets: txt, y: txt.y - 35, alpha: 0, duration: 1000, onComplete: () => txt.destroy() });
+      }
     });
-
-    // Regular chapters: time-based score update every second (10 points per second)
-    if (!this.isEndless) {
-      this.time.addEvent({
-        delay: 1000,
-        repeat: -1,
-        callback: () => {
-          if (this.isGameOver || !this.boss || this.boss.hp <= 0) return;
-          this.chapterScore += 10; // 10 points per second survived
-          const hud = this.scene.get('HUDScene');
-          if (hud && hud.updateScore) hud.updateScore(this.chapterScore);
-        }
-      });
-    }
 
     // ─── Helper: Generate the particle texture (chapter-colored) ────────────────
     // Chapter 1 = red, Chapter 2 = gold, Chapter 3 = blue
@@ -1021,7 +1090,7 @@ export class GameScene extends Phaser.Scene {
     // Launch HUD
     this.scene.launch('HUDScene', { chapterId: this.chapterId, character: this.character, control: this.control, isPracticeTutorial: this.isPracticeTutorial, isEndless: this.isEndless });
 
-    // Gesture controller — only active when gesture control was selected
+    // Gesture controller —” only active when gesture control was selected
     if (this.control === 'gesture') {
       this.unsubGesture = state.on('gesture:detected', (direction) => {
         this.handleGesture(direction);
@@ -1037,12 +1106,12 @@ export class GameScene extends Phaser.Scene {
 
     // --- KILL CAM LOGIC ---
     state.set('killCamImages', []);
-    this.time.addEvent({
+    if (this.control === 'gesture' && !state.get('settings').camera.privacyMode) this.time.addEvent({
       delay: 5000,
       loop: true,
       callback: () => {
-        if (this.isGameOver) return;
-        
+        if (this.isGameOver || state.get('settings').camera.privacyMode) return;
+
         // Capture the webcam feed instead of the game screen
         const videoEl = document.getElementById('game-video');
         if (videoEl && videoEl.videoWidth > 0) {
@@ -1068,11 +1137,11 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
-    state.emit('game:scene_created');
+
   }
 
   handleGesture(direction) {
-    if (this.isGameOver) return;
+    if (this.isGameOver || this.scene.isPaused()) return;
     if (direction === 'idle') {
       this._heldGesture = null;
       return;
@@ -1080,8 +1149,9 @@ export class GameScene extends Phaser.Scene {
     const dir = direction.toLowerCase();
     // Single tap: always fire immediately
     this.player.move(dir);
-    // Track for hold — if gesture stays non-idle, update() will repeat
+    // Track for hold —” if gesture stays non-idle, update() will repeat
     this._heldGesture = dir;
+    this._gestureRepeatStarted = false;
     this._gestureHoldTimer = 0;
   }
 
@@ -1095,7 +1165,7 @@ export class GameScene extends Phaser.Scene {
     // Play Chapter 1 ultimate SFX
     audioManager.play('ch1_ultimate', { volume: 0.9 });
 
-    const { width, height } = this.scale;
+    const { width, height } = this.game.config;
     const panelWidth = Math.max(width < 768 ? 160 : 250, Math.min(450, width * 0.28));
     const panelX = this.isPanelRight ? width - panelWidth : 0;
 
@@ -1105,7 +1175,7 @@ export class GameScene extends Phaser.Scene {
     const targetPos = this.grid.getPixelPosition(tC, tR);
     const gridW = this.grid.cols * this.grid.tileSize;
 
-    // Smaller vortex — roughly 1 tile size worth
+    // Smaller vortex —” roughly 1 tile size worth
     const vortexScale = (this.grid.tileSize / 128) * 2.2;
 
     // "REVENGE!" warning text (smaller)
@@ -1218,7 +1288,7 @@ export class GameScene extends Phaser.Scene {
             }
           });
 
-          // === PHASE 3: After 3s loop — end vortex ===
+          // === PHASE 3: After 3s loop —” end vortex ===
           this.time.delayedCall(3000, () => {
             pullTimer.remove();
             pulseGlow.stop();
@@ -1235,13 +1305,31 @@ export class GameScene extends Phaser.Scene {
   }
 
   _applyBuff(type, durationMs) {
+    // Clear any pending expiry of the SAME buff type before re-applying —”
+    // otherwise an older expiry fires mid-way and kills the newer buff's
+    // state early (e.g. OVERCLOCK cut short by a leftover SPEED BOOST timer,
+    // or a second TIME STOP being released by the first one).
+    if (!this._buffExpiryTimers) this._buffExpiryTimers = {};
+    if (this._buffExpiryTimers[type]) {
+      this._buffExpiryTimers[type].remove(false);
+      this._buffExpiryTimers[type] = null;
+    }
+    const trackExpiry = (timer) => { this._buffExpiryTimers[type] = timer; };
+    // HUD buff-timer strip feed (HUDScene renders countdown under the hearts)
+    const notifyHud = (label, color, durMs) => {
+      this.events.emit('buff:add', { id: type, label, color, durationMs: durMs ?? null });
+    };
+    const expireHud = () => { this.events.emit('buff:remove', type); };
+
     if (type === 'speed') {
       this.player.isSpeedBoosted = true;
       this.player.sprite.setTint(0xffff00);
-      this.time.delayedCall(durationMs, () => {
+      notifyHud('SPD', '#ffff66', durationMs);
+      trackExpiry(this.time.delayedCall(durationMs, () => {
         this.player.isSpeedBoosted = false;
         this.player.sprite.clearTint();
-      });
+        expireHud();
+      }));
 
     } else if (type === 'sight') {
       // Show a yellow early-warning ring on all currently telegraphed tiles
@@ -1255,12 +1343,14 @@ export class GameScene extends Phaser.Scene {
         0x00ffcc, 0.18
       ).setDepth(9);
       const auraTween = this.tweens.add({ targets: aura, scaleX: 1.3, scaleY: 1.3, alpha: 0.05, yoyo: true, repeat: -1, duration: 600 });
-      this.time.delayedCall(durationMs, () => {
+      notifyHud('SIGHT', '#00ffcc', durationMs);
+      trackExpiry(this.time.delayedCall(durationMs, () => {
         this.player.hasSight = false;
         this.player.sprite.clearTint();
         auraTween.stop();
         aura.destroy();
-      });
+        expireHud();
+      }));
       // Update aura position each frame
       this._sightAura = aura;
 
@@ -1268,6 +1358,8 @@ export class GameScene extends Phaser.Scene {
       // Absorb the next single hit — a shield that blocks exactly one damage instance
       this.player.hasCounter = true;
       this.player.sprite.setTint(0xff6600);
+      // Re-pickup: destroy the previous ring so rings can't stack
+      if (this._counterRing && this._counterRing.active) this._counterRing.destroy();
       const ring = this.add.ellipse(
         this.player.sprite.x, this.player.sprite.y,
         this.grid.tileSize * 1.6, this.grid.tileSize * 1.6,
@@ -1275,57 +1367,69 @@ export class GameScene extends Phaser.Scene {
       ).setDepth(9).setStrokeStyle(3, 0xff6600, 0.9);
       this.tweens.add({ targets: ring, scaleX: 1.15, scaleY: 1.15, alpha: 0.7, yoyo: true, repeat: -1, duration: 400 });
       this._counterRing = ring;
+      notifyHud('CNTR', '#ff8833', null); // no timer —” lasts until used/expired
       // Auto-expire after 10 seconds if never triggered
-      this.time.delayedCall(10000, () => {
+      trackExpiry(this.time.delayedCall(10000, () => {
         if (this.player.hasCounter) {
           this.player.hasCounter = false;
           this.player.sprite.clearTint();
           if (this._counterRing && this._counterRing.active) this._counterRing.destroy();
+          expireHud();
         }
-      });
+      }));
 
     } else if (type === 'overclock') {
-      // Enhanced speed boost — 3x speed for 8 seconds (longer and faster than regular speed boost)
+      // Enhanced speed boost —” 3x speed for 8 seconds (longer and faster than regular speed boost)
       this.player.isSpeedBoosted = true;
       this.player.isOverclocked = true;
       this.player.sprite.setTint(0xff4400);
       const shim = this.tweens.add({ targets: this.player.sprite, scaleX: this.player.sprite.scaleX * 1.08, scaleY: this.player.sprite.scaleY * 1.08, yoyo: true, repeat: -1, duration: 100 });
-      this.time.delayedCall(durationMs, () => {
+      notifyHud('OVRCLK', '#ff7744', durationMs);
+      trackExpiry(this.time.delayedCall(durationMs, () => {
         this.player.isSpeedBoosted = false;
         this.player.isOverclocked = false;
         this.player.sprite.clearTint();
         shim.stop();
         this.player.sprite.setScale(this.player.sprite.scaleX);
-      });
+        expireHud();
+      }));
 
     } else if (type === 'dash') {
       // durationMs here is reused as dashCharges count
       this.player.dashCharges = durationMs || 3;
       this.player.hasDash = true;
       this.player.sprite.setTint(0x88aaff);
+      notifyHud('DASH', '#88aaff', null);
       // Auto-clear if charges not used within 12 seconds
-      this.time.delayedCall(12000, () => {
+      trackExpiry(this.time.delayedCall(12000, () => {
         if (this.player.dashCharges > 0) {
           this.player.dashCharges = 0;
           this.player.hasDash = false;
           this.player.sprite.clearTint();
+          expireHud();
         }
-      });
+      }));
 
     } else if (type === 'invincible') {
       this.player.isInvincible = true;
       this.player.sprite.setTint(0xffdd00);
       const shim = this.tweens.add({ targets: this.player.sprite, alpha: 0.6, yoyo: true, repeat: -1, duration: 200 });
-      this.time.delayedCall(durationMs, () => {
+      notifyHud('INV', '#ffdd00', durationMs);
+      trackExpiry(this.time.delayedCall(durationMs, () => {
         this.player.isInvincible = false;
         this.player.sprite.clearTint();
         this.player.sprite.alpha = 1;
         shim.stop();
-      });
+        expireHud();
+      }));
 
     } else if (type === 'timestop') {
       this.events.emit('boss:timestop', true);
-      this.time.delayedCall(durationMs, () => this.events.emit('boss:timestop', false));
+      notifyHud('STOP', '#66ccff', durationMs);
+      trackExpiry(this.time.delayedCall(durationMs, () => {
+        this.events.emit('boss:timestop', false);
+        expireHud();
+      }));
 
     } else if (type === 'blink') {
       let targetCol, targetRow;
@@ -1333,7 +1437,7 @@ export class GameScene extends Phaser.Scene {
         targetCol = this.goldenTile.col;
         targetRow = this.goldenTile.row;
       } else {
-        // No golden tile — pick the safe tile farthest from the player
+        // No golden tile —” pick the safe tile farthest from the player
         let bestDist = -1;
         for (let r = 0; r < this.grid.rows; r++) {
           for (let c = 0; c < this.grid.cols; c++) {
@@ -1348,6 +1452,11 @@ export class GameScene extends Phaser.Scene {
         const fx = this.add.sprite(this.player.sprite.x, this.player.sprite.y, 'lightning_burst');
         fx.setScale(1.5).setDepth(200).play('anim_lightning_burst');
         fx.once('animationcomplete', () => fx.destroy());
+        // Kill any in-flight movement tween so it can't carry the sprite
+        // back toward the stale destination after the teleport.
+        if (this.player._moveTween) { this.player._moveTween.stop(); this.player._moveTween = null; }
+        if (this.player._forceTween) { this.player._forceTween.stop(); this.player._forceTween = null; }
+        this.player.isMoving = false;
         this.player.col = targetCol;
         this.player.row = targetRow;
         const tgt = this.grid.getPixelPosition(this.player.col, this.player.row);
@@ -1356,7 +1465,71 @@ export class GameScene extends Phaser.Scene {
         this.events.emit('player:moved', this.player.col, this.player.row);
       }
 
+    } else if (type === 'secondwind') {
+      // Heal 1 HP (half heart). Instant —” nothing to expire.
+      if (this.player.hp < this.player.maxHp) {
+        this.player.hp++;
+        this.events.emit('player:health_changed', this.player.hp);
+        const fx = this.add.sprite(this.player.sprite.x, this.player.sprite.y - 30, 'lives_up')
+          .play('anim_lives_up').setDepth(300).setScale(1.2);
+        fx.once('animationcomplete', () => fx.destroy());
+      } else if (!this.isEndless) {
+        // Full HP consolation for normal chapters
+        this.chapterScore += 250;
+        const hud = this.scene.get('HUDScene');
+        if (hud && hud.updateScore) hud.updateScore(this.chapterScore);
+      }
+
+    } else if (type === 'purify') {
+      // Clear all mud/locked hazards back to safe tiles and redraw overlays.
+      let cleared = 0;
+      for (let r = 0; r < this.grid.rows; r++) {
+        for (let c = 0; c < this.grid.cols; c++) {
+          const cell = this.grid.cells[r][c];
+          if (cell && cell.status !== 'safe') {
+            cell.status = 'safe';
+            delete cell.color;
+            cleared++;
+          }
+        }
+      }
+      if (cleared > 0) this.grid.render(); // redraws base grid, wiping hazard highlights
+
+    } else if (type === 'comboshield') {
+      // Endless: hold a charge that prevents the next hit from dropping combo
+      // (HP is still lost). Lasts until consumed or the run ends.
+      this.player.hasComboShield = true;
+      // Re-pickup: destroy the previous ring so rings can't stack
+      if (this._comboShieldRing && this._comboShieldRing.active) this._comboShieldRing.destroy();
+      const ring = this.add.ellipse(
+        this.player.sprite.x, this.player.sprite.y,
+        this.grid.tileSize * 1.7, this.grid.tileSize * 1.7,
+        0x66aaff, 0
+      ).setDepth(9).setStrokeStyle(3, 0x66aaff, 0.85);
+      this.tweens.add({ targets: ring, scaleX: 1.12, scaleY: 1.12, alpha: 0.6, yoyo: true, repeat: -1, duration: 450 });
+      this._comboShieldRing = ring;
+      notifyHud('SHLD', '#66aaff', null);
+
+    } else if (type === 'overload') {
+      // Legendary greed: —2 score for N waves, but attacks get +0.25 difficulty
+      // while it lasts. durationMs here is reused as the wave budget.
+      this._overloadWavesLeft = Math.max(1, durationMs || 10);
+      notifyHud(`OVRD ${this._overloadWavesLeft}`, '#ff4444', null);
+      // Red warning aura so the danger trade-off reads at a glance
+      const aura = this.add.ellipse(
+        this.player.sprite.x, this.player.sprite.y,
+        this.grid.tileSize * 2.0, this.grid.tileSize * 2.0,
+        0xff2222, 0.15
+      ).setDepth(9);
+      this.tweens.add({ targets: aura, scaleX: 1.25, scaleY: 1.25, alpha: 0.05, yoyo: true, repeat: -1, duration: 400 });
+      this._overloadAura = aura;
+
     }
+  }
+
+  // Score multiplier shared by wave / golden-tile / graze scoring paths
+  _scoreMultiplier() {
+    return (this._overloadWavesLeft || 0) > 0 ? 2 : 1;
   }
 
 
@@ -1401,10 +1574,10 @@ export class GameScene extends Phaser.Scene {
     const row = Phaser.Math.Between(0, this.grid.rows - 1);
     const startLeft = Phaser.Math.Between(0, 1) === 0;
 
-    const leftWidth = Math.max(this.scale.width < 768 ? 160 : 250, Math.min(450, this.scale.width * 0.28));
+    const leftWidth = Math.max(this.game.config.width < 768 ? 160 : 250, Math.min(450, this.game.config.width * 0.28));
     const y = this.grid.offsetY + row * this.grid.tileSize + this.grid.tileSize / 2;
-    const startX = startLeft ? leftWidth - 50 : this.scale.width + 50;
-    const endX = startLeft ? this.scale.width + 50 : leftWidth - 50;
+    const startX = startLeft ? leftWidth - 50 : this.game.config.width + 50;
+    const endX = startLeft ? this.game.config.width + 50 : leftWidth - 50;
 
     // 1. Show Alert outside the grid
     const alertX = startLeft ? this.grid.offsetX - 40 : this.grid.offsetX + this.grid.cols * this.grid.tileSize + 40;
@@ -1462,7 +1635,14 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(time, delta) {
-    if (this.isGameOver) return;
+    if (this.isGameOver || this.player.hp <= 0) return;
+    const previousSecond = Math.floor(this.runMs / 1000);
+    this.runMs += delta;
+    const seconds = Math.floor(this.runMs / 1000) - previousSecond;
+    if (!this.isEndless && seconds) {
+      this.chapterScore += 10 * seconds;
+      this.scene.get('HUDScene')?.updateScore(this.chapterScore);
+    }
     const HOLD_INITIAL_DELAY = 300; // ms before continuous kicks in
     const HOLD_REPEAT_INTERVAL = 160; // ms between repeated moves while held
 
@@ -1474,7 +1654,7 @@ export class GameScene extends Phaser.Scene {
         if (Phaser.Input.Keyboard.JustDown(this.cursors[dir])) {
           this.player.move(dir);
           this._keyHoldTimers = this._keyHoldTimers || {};
-          this._keyHoldTimers[dir] = -HOLD_INITIAL_DELAY; // negative = in delay phase
+          this._keyHoldTimers[dir] = HOLD_REPEAT_INTERVAL - HOLD_INITIAL_DELAY; // negative = in delay phase
           const btn = document.querySelector(`.dpad-${dir}`);
           if (btn) {
             btn.classList.add('dpad-btn--active');
@@ -1493,27 +1673,26 @@ export class GameScene extends Phaser.Scene {
       });
     }
 
-    // Gesture hold: if a gesture direction is held, repeat movement
     if (this._heldGesture) {
-      this._gestureHoldTimer = (this._gestureHoldTimer || 0) + delta;
-      if (this._gestureHoldTimer >= HOLD_REPEAT_INTERVAL + HOLD_INITIAL_DELAY / 4) {
-        // Repeat interval after a short extra pause post first move
-        if (!this._gestureRepeatStarted) {
-          this._gestureRepeatStarted = true;
-          this._gestureHoldTimer = 0;
-        } else if (this._gestureHoldTimer >= HOLD_REPEAT_INTERVAL) {
-          this._gestureHoldTimer = 0;
-          this.player.move(this._heldGesture);
-        }
+      this._gestureHoldTimer += delta;
+      if (this._gestureHoldTimer >= (this._gestureRepeatStarted ? HOLD_REPEAT_INTERVAL : HOLD_INITIAL_DELAY)) {
+        this._gestureRepeatStarted = true;
+        this._gestureHoldTimer = 0;
+        this.player.move(this._heldGesture);
       }
-    } else {
-      this._gestureRepeatStarted = false;
-      this._gestureHoldTimer = 0;
     }
 
     // Counter ring follows player
     if (this._counterRing && this._counterRing.active && this.player) {
       this._counterRing.setPosition(this.player.sprite.x, this.player.sprite.y);
+    }
+    // Combo shield ring follows player
+    if (this._comboShieldRing && this._comboShieldRing.active && this.player) {
+      this._comboShieldRing.setPosition(this.player.sprite.x, this.player.sprite.y);
+    }
+    // Overload aura follows player
+    if (this._overloadAura && this._overloadAura.active && this.player) {
+      this._overloadAura.setPosition(this.player.sprite.x, this.player.sprite.y);
     }
     // Sight aura follows player
     if (this._sightAura && this._sightAura.active && this.player) {
@@ -1615,7 +1794,7 @@ export class GameScene extends Phaser.Scene {
 
   /** Fire chapter-colored pixels from a tile position to the boss sprite */
   launchAttackParticles(fromX, fromY) {
-    const { width, height } = this.scale;
+    const { width, height } = this.game.config;
     const leftWidth = Math.floor(width * 0.28);
     const bossBoxH  = Math.floor((height - 155) * 0.38);
     const bossX = leftWidth / 2;
@@ -1668,9 +1847,10 @@ export class GameScene extends Phaser.Scene {
   showGameOver(isVictory) {
     if (this.isGameOver) return;
     this.isGameOver = true;
+    this.player.isInvincible = true;
     if (this.unsubGesture) this.unsubGesture();
 
-    const { width, height } = this.scale;
+    const { width, height } = this.game.config;
     const bg = this.add.graphics();
     bg.fillStyle(0x000000, 0.8);
     bg.fillRect(0, 0, width, height);
@@ -1698,8 +1878,7 @@ export class GameScene extends Phaser.Scene {
     }).setOrigin(0.5).setDepth(1000);
 
     this.time.delayedCall(3000, () => {
-      const hud = this.scene.get('HUDScene');
-      const elapsedSecs = hud ? Math.floor(hud.elapsed / 1000) : 0;
+      const elapsedSecs = Math.floor(this.runMs / 1000);
 
       // Endless mode: save accumulated score, skip chapter unlock logic
       if (this.isEndless) {
@@ -1718,9 +1897,7 @@ export class GameScene extends Phaser.Scene {
       }
 
       // Use accumulated chapterScore (time + golden tiles) and add bonuses
-      let finalScore = this.chapterScore;
-      if (isVictory) finalScore += 5000;
-      if (this.player.hp === this.player.maxHp && isVictory) finalScore += 3000;
+      const finalScore = chapterTotal(this.chapterScore, isVictory, this.player.hp, this.player.maxHp);
 
       this.scene.stop('HUDScene');
 
@@ -1728,7 +1905,7 @@ export class GameScene extends Phaser.Scene {
       if (isVictory) {
         let progress = state.get('chapterProgress') || { chaptersUnlocked: [1], chaptersCompleted: [], bestScores: {} };
         let progressChanged = false;
-        if (!progress.chaptersUnlocked.includes(this.chapterId + 1)) {
+        if (this.chapterId < 3 && !progress.chaptersUnlocked.includes(this.chapterId + 1)) {
           progress.chaptersUnlocked.push(this.chapterId + 1);
           progressChanged = true;
         }
@@ -1744,7 +1921,7 @@ export class GameScene extends Phaser.Scene {
         }
         if (progressChanged) {
           state.set('chapterProgress', progress);
-          // Persist to localStorage AND server (fire-and-forget; results screen does not depend on it)
+          // Persist to localStorage (fire-and-forget; results screen does not depend on it)
           state.saveChapterProgress().catch(e => console.warn('Failed to save chapter progress:', e));
         }
       }
@@ -1764,98 +1941,6 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * Admin Test Mode: Check sessionStorage for admin test settings
-   * Enables invincibility, one-hit kill, etc. for testing
-   */
-  _checkAdminTestMode() {
-    // Clear any legacy raw key immediately — never trusted
-    sessionStorage.removeItem('admin_test_mode');
-
-    const token = sessionStorage.getItem('admin_test_token');
-    if (!token) return Promise.resolve();
-
-    // Consume immediately — single-use, no replay across restarts
-    sessionStorage.removeItem('admin_test_token');
-
-    // Return the promise so callers can await it before starting the boss loop
-    return fetch('/admin/verify-test-token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token })
-    })
-      .then(r => r.ok ? r.json() : { valid: false })
-      .then(data => {
-        if (!data.valid) return;
-
-        this._isAdminTest = true;
-        const settings = data.settings;
-
-        if (settings.invincible) {
-          this.player.isInvincible = true;
-          this.player.sprite.setTint(0xffdd00);
-        }
-
-        if (settings.oneHitKill && this.boss) {
-          this.boss.oneHitKill = true;
-        }
-
-        if (settings.attackId !== undefined) {
-          this._adminTestAttackId = settings.attackId;
-        }
-
-        if (settings.mode === 'test_ultimate') {
-          this._adminTestUltimate = true;
-          this.time.delayedCall(2000, () => {
-            if (this.boss && this.boss.ch3UltimateRotatingBarrage) {
-              this.boss.ch3UltimateRotatingBarrage();
-            }
-          });
-        }
-
-        // Loot test mode: spawn items for testing
-        if (settings.mode === 'test_loot') {
-          this.time.delayedCall(3000, () => {
-            // Test chests (power-ups)
-            if (settings.testChests) {
-              // Spawn all 5 chest types near player
-              const playerCol = this.player.col;
-              const playerRow = this.player.row;
-              const offsets = [[0, -2], [1, -1], [2, 0], [1, 1], [0, 2]];
-              offsets.forEach((offset, i) => {
-                this.time.delayedCall(i * 500, () => {
-                  const c = Phaser.Math.Clamp(playerCol + offset[0], 0, this.grid.cols - 1);
-                  const r = Phaser.Math.Clamp(playerRow + offset[1], 0, this.grid.rows - 1);
-                  this.grid.spawnChest(c, r);
-                });
-              });
-            }
-
-            // Test bawang (lives up)
-            if (settings.testBawang) {
-              this.time.delayedCall(3500, () => {
-                const c = Phaser.Math.Clamp(this.player.col - 1, 0, this.grid.cols - 1);
-                const r = Phaser.Math.Clamp(this.player.row - 2, 0, this.grid.rows - 1);
-                this.grid.spawnBawang(c, r);
-              });
-            }
-
-            // Test lives up FX
-            if (settings.testLivesFx) {
-              this.time.delayedCall(4000, () => {
-                const px = this.player.sprite.x;
-                const py = this.player.sprite.y;
-                const fx = this.add.sprite(px, py - 40, 'lives_up').play('anim_lives_up').setDepth(300);
-                fx.setScale(1.5);
-                fx.once('animationcomplete', () => fx.destroy());
-              });
-            }
-          });
-        }
-      })
-      .catch(() => {});
-  }
-
-  /**
    * Power-up: Show floating text effect
    */
   _showPowerUpText(x, y, text, color) {
@@ -1869,231 +1954,5 @@ export class GameScene extends Phaser.Scene {
       duration: 2000,
       onComplete: () => txt.destroy()
     });
-  }
-
-  /**
-   * Power-up 1: Time Freeze - Stop all boss attacks for 3 seconds
-   */
-  _activateTimeFreeze() {
-    // Set global flag to freeze attacks
-    this._timeFreezeActive = true;
-
-    // Visual effect: Blue tint overlay
-    const freezeOverlay = this.add.rectangle(
-      this.scale.width / 2, this.scale.height / 2,
-      this.scale.width, this.scale.height,
-      0x00ffff, 0.2
-    ).setDepth(200).setOrigin(0.5);
-
-    // Countdown text
-    const countdown = this.add.text(
-      this.player.sprite.x, this.player.sprite.y - 100,
-      '3', { fontFamily: 'GigaSaturn', fontSize: '48px', color: '#00ffff', stroke: '#000', strokeThickness: 8 }
-    ).setOrigin(0.5).setDepth(201);
-
-    // Countdown animation
-    let timeLeft = 3;
-    const timer = this.time.addEvent({
-      delay: 1000,
-      repeat: 2,
-      callback: () => {
-        timeLeft--;
-        if (timeLeft > 0) {
-          countdown.setText(timeLeft.toString());
-          this.tweens.add({
-            targets: countdown,
-            scale: 1.5,
-            duration: 200,
-            yoyo: true
-          });
-        }
-      }
-    });
-
-    // End after 3 seconds
-    this.time.delayedCall(3000, () => {
-      this._timeFreezeActive = false;
-      freezeOverlay.destroy();
-      countdown.destroy();
-      timer.remove();
-    });
-  }
-
-  /**
-   * Power-up 2: Invisibility - Player becomes invisible for 3 seconds
-   */
-  _activateInvisibility() {
-    // Set player as invisible (no damage from attacks)
-    this.player.isInvisible = true;
-    this.player.sprite.setAlpha(0.4);
-
-    // Purple glow effect
-    const glow = this.add.ellipse(this.player.sprite.x, this.player.sprite.y, 40, 40, 0xff00ff, 0.3)
-      .setDepth(15);
-
-    // Update glow position
-    const glowUpdate = this.time.addEvent({
-      delay: 16,
-      repeat: 180, // ~3 seconds at 60fps
-      callback: () => {
-        if (glow.active) {
-          glow.setPosition(this.player.sprite.x, this.player.sprite.y);
-        }
-      }
-    });
-
-    // End after 3 seconds
-    this.time.delayedCall(3000, () => {
-      this.player.isInvisible = false;
-      this.player.sprite.setAlpha(1);
-      glow.destroy();
-      glowUpdate.remove();
-    });
-  }
-
-  /**
-   * Power-up 3: Speed Boost - Player moves 2x faster for 5 seconds
-   */
-  _activateSpeedBoost() {
-    // Double the movement speed
-    const originalSpeed = this.player.moveDelay || 150;
-    this.player.moveDelay = originalSpeed / 2;
-
-    // Yellow trail effect
-    this.player.sprite.setTint(0xffff00);
-
-    // Sparkle particles
-    const sparkles = this.time.addEvent({
-      delay: 100,
-      repeat: 49, // 5 seconds
-      callback: () => {
-        if (this.player.sprite.active) {
-          const sparkle = this.add.ellipse(
-            this.player.sprite.x + Phaser.Math.Between(-15, 15),
-            this.player.sprite.y + Phaser.Math.Between(-15, 15),
-            6, 6, 0xffff00
-          ).setDepth(14);
-          this.tweens.add({
-            targets: sparkle,
-            alpha: 0,
-            scale: 0,
-            duration: 400,
-            onComplete: () => sparkle.destroy()
-          });
-        }
-      }
-    });
-
-    // End after 5 seconds
-    this.time.delayedCall(5000, () => {
-      this.player.moveDelay = originalSpeed;
-      this.player.sprite.clearTint();
-      sparkles.remove();
-    });
-  }
-
-  /**
-   * Power-up 4: Shield - Invincibility for 5 seconds
-   */
-  _activateShield() {
-    // Make player invincible
-    this.player.isInvincible = true;
-
-    // Green shield bubble effect
-    const shield = this.add.ellipse(this.player.sprite.x, this.player.sprite.y, 50, 50, 0x00ff00, 0.2)
-      .setDepth(15).setStrokeStyle(3, 0x00ff00);
-
-    // Update shield position
-    const shieldUpdate = this.time.addEvent({
-      delay: 16,
-      repeat: 300, // ~5 seconds at 60fps
-      callback: () => {
-        if (shield.active) {
-          shield.setPosition(this.player.sprite.x, this.player.sprite.y);
-        }
-      }
-    });
-
-    // Pulsing animation
-    this.tweens.add({
-      targets: shield,
-      scaleX: 1.2,
-      scaleY: 1.2,
-      duration: 500,
-      yoyo: true,
-      repeat: 4
-    });
-
-    // End after 5 seconds
-    this.time.delayedCall(5000, () => {
-      this.player.isInvincible = false;
-      shield.destroy();
-      shieldUpdate.remove();
-    });
-  }
-
-  /**
-   * Power-up 5: Reverse Damage - Boss takes damage when trying to attack player
-   */
-  _activateReverseDamage() {
-    // Set flag for reverse damage
-    this._reverseDamageActive = true;
-
-    // Red aura around player
-    const aura = this.add.ellipse(this.player.sprite.x, this.player.sprite.y, 45, 45, 0xff0000, 0.25)
-      .setDepth(15).setStrokeStyle(2, 0xff4444);
-
-    // Update aura position
-    const auraUpdate = this.time.addEvent({
-      delay: 16,
-      repeat: 180, // ~3 seconds
-      callback: () => {
-        if (aura.active) {
-          aura.setPosition(this.player.sprite.x, this.player.sprite.y);
-        }
-      }
-    });
-
-    // Damage boss when player would take damage
-    const originalTakeDamage = this.player.takeDamage.bind(this.player);
-    this.player.takeDamage = () => {
-      if (this._reverseDamageActive && this.boss && this.boss.hp > 0) {
-        // Boss takes damage instead
-        this.boss.takeDamage();
-        // Show "REVENGE!" text
-        const txt = this.add.text(this.player.sprite.x, this.player.sprite.y - 50, 'REVENGE!', {
-          fontFamily: 'VCR', fontSize: '20px', color: '#ff4444', stroke: '#000', strokeThickness: 4
-        }).setOrigin(0.5).setDepth(300);
-        this.tweens.add({ targets: txt, y: txt.y - 30, alpha: 0, duration: 800, onComplete: () => txt.destroy() });
-        return false; // Player doesn't take damage
-      }
-      return originalTakeDamage();
-    };
-
-    // End after 3 seconds
-    this.time.delayedCall(3000, () => {
-      this._reverseDamageActive = false;
-      this.player.takeDamage = originalTakeDamage;
-      aura.destroy();
-      auraUpdate.remove();
-    });
-  }
-
-  shutdown() {
-    if (this.unsubGesture) this.unsubGesture();
-
-    // Cleanup persistent entities
-    if (this.persistentEntities) {
-      this.persistentEntities.forEach(ent => {
-        if (ent.sprite && ent.sprite.active) ent.sprite.destroy();
-        if (ent.timer) ent.timer.remove();
-        if (ent.fireTimer) ent.fireTimer.remove();
-      });
-      this.persistentEntities = [];
-    }
-    // Cleanup vine QTE
-    if (this._vineQteUnsub) this._vineQteUnsub();
-    this.events.removeAllListeners();
-    this.scene.stop('HUDScene');
   }
 }

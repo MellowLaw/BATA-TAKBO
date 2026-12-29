@@ -48,7 +48,7 @@ export const ModeSelect = {
                   <img src="/assets/ui/chapter-selection/endless_mode.png" alt="Normal Mode" style="width: 100%; height: 100%; object-fit: cover; border-radius: 10px;" />
                 ` : `
                   <div style="width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--bg-secondary); border: 2px solid var(--text-primary); border-radius: 10px; gap: 10px; box-sizing: border-box;">
-                    <div style="font-size:clamp(1.5rem,3vw,2.5rem); color:var(--text-secondary); line-height:1;"><i class="fas fa-lock"></i></div>
+                    <div style="font-size:clamp(1.5rem,3vw,2.5rem); color:var(--text-secondary); line-height:1;">🔒</div>
                     <div style="font-family:'VCR',monospace; font-size:clamp(0.55rem,1.2vw,0.8rem); color:var(--text-secondary); text-align:center; padding: 0 8px;">
                       I-clear muna ang chapter<br>para ma-unlock
                     </div>

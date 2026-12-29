@@ -12,7 +12,7 @@ export const ResultsScreen = {
     const isEndless = result.isEndless === true;
     const wavesSurvived = result.wavesSurvived || 0;
     const chapterLabel = result.chapterId === 1 ? 'CH1' : result.chapterId === 2 ? 'CH2' : 'CH3';
-    const isGesture = result.control === 'gesture';
+    const isGesture = result.control === 'gesture' && !!state.get('killCamImages')?.length;
 
     if (isEndless) {
       return `
@@ -79,11 +79,6 @@ export const ResultsScreen = {
                 padding:0; margin:0; min-width:0; background:transparent; border:none; color:white;
                 letter-spacing:2px; min-height:44px; touch-action:manipulation;
               ">RETRY</button>
-              <button class="menu-btn" id="btn-results-lb" style="
-                font-family:'GigaSaturn',sans-serif; font-size:clamp(1rem,2.5vw,2rem);
-                padding:0; margin:0; min-width:0; background:transparent; border:none; color:#ffd700;
-                letter-spacing:2px; min-height:44px; touch-action:manipulation;
-              ">LEADERBOARD</button>
               <button class="menu-btn" id="btn-results-menu" style="
                 font-family:'GigaSaturn',sans-serif; font-size:clamp(1rem,2.5vw,2rem);
                 padding:0; margin:0; min-width:0; background:transparent; border:none; color:white;
@@ -363,15 +358,6 @@ export const ResultsScreen = {
       el.querySelector('#btn-results-menu').addEventListener('click', () => {
         window.__screenManager.navigate('main-menu');
       });
-      const lbBtn = el.querySelector('#btn-results-lb');
-      if (lbBtn) {
-        lbBtn.addEventListener('click', () => {
-          window.__screenManager.navigate('leaderboard');
-        });
-      }
-
-      // Submit score to leaderboard if registered user
-      this._submitEndlessScore(el, result);
       this.generateCollage(el, false);
       return;
     }
@@ -416,164 +402,8 @@ export const ResultsScreen = {
     this.generateCollage(el, isVictory);
   },
 
-  _getRankMessage(rank) {
-    const messages = {
-      1: "LEGENDARY! You've claimed the TOP SPOT!",
-      2: "SO CLOSE! Silver medal - 2nd place!",
-      3: "BRONZE GLORY! 3rd place podium finish!",
-      4: "INCREDIBLE! You're 4th - almost on the podium!",
-      5: "TOP 5! You're among the elite survivors!",
-      6: "RANK 6! You're climbing the ranks fast!",
-      7: "LUCKY 7! Keep pushing for the top!",
-      8: "RANK 8! You're a rising star!",
-      9: "SO CLOSE TO TOP 5! Rank 9 - impressive!",
-      10: "TOP 10! You've earned your place among legends!"
-    };
-    return messages[rank] || null;
-  },
-
-  _getRankPhrase(rank) {
-    if (rank === 1) return "The last one standing. The darkness bowed.";
-    if (rank === 2) return "A single breath away from the top. Someone is still ahead of you.";
-    if (rank === 3) return "Power. Precision. Almost untouchable.";
-    if (rank >= 4 && rank <= 10) return "The shadows know your name. The top feels your presence.";
-    if (rank >= 11 && rank <= 20) return "You're climbing. The darkness is starting to notice.";
-    if (rank >= 21 && rank <= 50) return "Not forgotten. Not yet remembered. Keep running.";
-    if (rank >= 51 && rank <= 100) return "One of the brave few who made it this far.";
-    if (rank >= 101 && rank <= 500) return "You made the list. The crowd parts when you pass.";
-    if (rank >= 501) return "The road is long. But you are still walking it.";
-    return "You leave no mark yet. Return and carve your name.";
-  },
-
-  async _submitEndlessScore(el, result) {
-    const statusEl = el.querySelector('#endless-lb-status');
-    console.log('[ResultsScreen] _submitEndlessScore called, statusEl:', statusEl);
-    console.log('[ResultsScreen] isAuthenticated:', state.get('isAuthenticated'));
-    console.log('[ResultsScreen] result:', result);
-
-    if (!state.get('isAuthenticated')) {
-      console.log('[ResultsScreen] User not authenticated');
-      if (statusEl) statusEl.textContent = 'Sign in to submit your score to the Endless Mode leaderboard!';
-      return;
-    }
-    if (statusEl) statusEl.textContent = 'Submitting score...';
-    const controlType = result.control === 'gesture' ? 'gesture' : 'keyboard';
-    console.log('[ResultsScreen] Submitting with controlType:', controlType);
-
-    try {
-      const res = await fetch('/leaderboard/endless', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chapterId: result.chapterId,
-          score: result.score,
-          wavesSurvived: result.wavesSurvived || 0,
-          survivalSeconds: result.timeSurvived,
-          controlType,
-          sessionId: result.sessionId
-        })
-      });
-      console.log('[ResultsScreen] Server response status:', res.status);
-
-      if (res.ok) {
-        const data = await res.json();
-        console.log('[ResultsScreen] Server response data:', data);
-        const bestRank = data.bestRank;
-        console.log('[ResultsScreen] bestRank:', bestRank);
-
-        if (bestRank && bestRank <= 10) {
-          console.log('[ResultsScreen] Showing TOP 10 message!');
-          const result = state.get('lastGameResult') || {};
-          const chapterLabel = result.chapterId === 1 ? 'Chapter 1: Manananggal' : result.chapterId === 2 ? 'Chapter 2: Bungisngis' : 'Chapter 3: Kataw';
-          const phrase = this._getRankPhrase(bestRank);
-          const placementEl = el.querySelector('#results-placement');
-          if (placementEl) {
-            placementEl.innerHTML = `
-              <div style="
-                display: flex;
-                flex-direction: column;
-                align-items: flex-start;
-                gap: 8px;
-              ">
-                <span style="
-                  font-family: 'VCR', monospace;
-                  font-size: clamp(0.6rem, 1.2vw, 0.8rem);
-                  color: rgba(255,215,0,0.8);
-                  text-transform: uppercase;
-                  letter-spacing: 3px;
-                ">${chapterLabel}</span>
-                <span style="
-                  font-family: 'GigaSaturn', sans-serif;
-                  font-size: clamp(1.6rem, 4vw, 3rem);
-                  color: #ffd700;
-                  font-weight: bold;
-                  line-height: 1;
-                  letter-spacing: 1px;
-                ">YOUR NAME SITS AT #${bestRank}</span>
-                <span style="
-                  font-family: 'VCR', monospace;
-                  font-size: clamp(0.75rem, 1.6vw, 1.1rem);
-                  color: #ffd700;
-                  font-style: italic;
-                  line-height: 1.4;
-                  margin-top: 4px;
-                ">${phrase}</span>
-              </div>
-            `;
-          }
-        } else if (bestRank) {
-          console.log('[ResultsScreen] Showing rank message with phrase');
-          const phrase = this._getRankPhrase(bestRank);
-          const result = state.get('lastGameResult') || {};
-          const chapterLabel = result.chapterId === 1 ? 'Chapter 1: Manananggal' : result.chapterId === 2 ? 'Chapter 2: Bungisngis' : 'Chapter 3: Kataw';
-          const placementEl = el.querySelector('#results-placement');
-          if (placementEl) {
-            placementEl.innerHTML = `
-              <div style="
-                display: flex;
-                flex-direction: column;
-                align-items: flex-start;
-                gap: 8px;
-              ">
-                <span style="
-                  font-family: 'VCR', monospace;
-                  font-size: clamp(0.6rem, 1.2vw, 0.8rem);
-                  color: rgba(255,215,0,0.8);
-                  text-transform: uppercase;
-                  letter-spacing: 3px;
-                ">${chapterLabel}</span>
-                <span style="
-                  font-family: 'GigaSaturn', sans-serif;
-                  font-size: clamp(1.6rem, 4vw, 3rem);
-                  color: #ffd700;
-                  font-weight: bold;
-                  line-height: 1;
-                  letter-spacing: 1px;
-                ">YOUR NAME SITS AT #${bestRank}</span>
-                <span style="
-                  font-family: 'VCR', monospace;
-                  font-size: clamp(0.75rem, 1.6vw, 1.1rem);
-                  color: #ffd700;
-                  font-style: italic;
-                  line-height: 1.4;
-                  margin-top: 4px;
-                ">${phrase}</span>
-              </div>
-            `;
-          }
-        } else {
-          console.log('[ResultsScreen] No rank data, showing default message');
-          if (statusEl) statusEl.textContent = '✓ Score submitted to Endless Mode leaderboard!';
-        }
-      } else {
-        console.log('[ResultsScreen] Server returned error');
-        if (statusEl) statusEl.textContent = 'Could not submit score.';
-      }
-    } catch (e) {
-      console.error('[ResultsScreen] Error submitting score:', e);
-      if (statusEl) statusEl.textContent = 'Offline — score not submitted.';
-    }
+  onLeave() {
+    state.set('killCamImages', []);
   },
 
   generateCollage(el, isVictory = false) {

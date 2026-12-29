@@ -73,9 +73,9 @@ class AudioManager {
 
     if (gender === 'male') {
       // Male VO files - organized by chapter relevance
-      scene.load.audio('vo_male_mananaggal_ex1', `${voBasePath}/Male VO/mananagngal ex1.mp3`);
-      scene.load.audio('vo_male_bungisngis_ex1', `${voBasePath}/Male VO/bungisngis ex1.mp3`);
-      scene.load.audio('vo_male_kataw_ex1', `${voBasePath}/Male VO/kataw ex1.mp3`);
+      if (scene.chapterId === 1) scene.load.audio('vo_male_mananaggal_ex1', `${voBasePath}/Male VO/mananagngal ex1.mp3`);
+      if (scene.chapterId === 2) scene.load.audio('vo_male_bungisngis_ex1', `${voBasePath}/Male VO/bungisngis ex1.mp3`);
+      if (scene.chapterId === 3) scene.load.audio('vo_male_kataw_ex1', `${voBasePath}/Male VO/kataw ex1.mp3`);
       scene.load.audio('vo_male_ang_sabi', `${voBasePath}/Male VO/ang sabi ng mamatanda.mp3`);
       scene.load.audio('vo_male_bulaklak', `${voBasePath}/Male VO/bulaklak.mp3`);
       scene.load.audio('vo_male_hindi_laging', `${voBasePath}/Male VO/hindi laging ukang halimaw.mp3`);
@@ -84,10 +84,10 @@ class AudioManager {
       scene.load.audio('vo_male_wag_sagutin', `${voBasePath}/Male VO/wag sagutin ang boses.mp3`);
     } else if (gender === 'female') {
       // Female VO files - organized by chapter relevance
-      scene.load.audio('vo_female_mananaggal_ay', `${voBasePath}/Female VO/ang manananggal daw ay.mp3`);
-      scene.load.audio('vo_female_mananaggal_sa', `${voBasePath}/Female VO/ang manananggal sa.mp3`);
-      scene.load.audio('vo_female_bungisngis', `${voBasePath}/Female VO/ang bungisngis daw.mp3`);
-      scene.load.audio('vo_female_kumanta_tubig', `${voBasePath}/Female VO/kapag may kumanta sa tubig.mp3`);
+      if (scene.chapterId === 1) scene.load.audio('vo_female_mananaggal_ay', `${voBasePath}/Female VO/ang manananggal daw ay.mp3`);
+      if (scene.chapterId === 1) scene.load.audio('vo_female_mananaggal_sa', `${voBasePath}/Female VO/ang manananggal sa.mp3`);
+      if (scene.chapterId === 2) scene.load.audio('vo_female_bungisngis', `${voBasePath}/Female VO/ang bungisngis daw.mp3`);
+      if (scene.chapterId === 3) scene.load.audio('vo_female_kumanta_tubig', `${voBasePath}/Female VO/kapag may kumanta sa tubig.mp3`);
       scene.load.audio('vo_female_akala', `${voBasePath}/Female VO/akala namin.mp3`);
       scene.load.audio('vo_female_ang_aswang', `${voBasePath}/Female VO/ang aswang daw.mp3`);
       scene.load.audio('vo_female_ang_sabi_matatanda', `${voBasePath}/Female VO/ang sabi ng matatanda.mp3`);
@@ -507,6 +507,8 @@ class AudioManager {
    * Stop background music
    */
   stopMusic() {
+    clearInterval(this._fadeInterval);
+    this._fadeInterval = null;
     if (this.currentMusic) {
       this.currentMusic.stop();
       this.currentMusic = null;

@@ -5,12 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node tools/mobile-build.mjs --site",
+    "build:mobile": "node tools/mobile-build.mjs",
+    "preview:mobile": "vite preview --outDir dist-mobile",
     "preview": "vite preview"
   },
   "devDependencies": {
     "@emnapi/core": "^1.10.0",
     "@emnapi/runtime": "^1.10.0",
+    "fflate": "^0.8.4",
+    "sharp": "^0.35.6",
     "terser": "^5.46.1",
     "vite": "^8.0.4"
   },

@@ -62,7 +62,7 @@ export const ChapterSelect = {
   },
 
   onEnter(el) {
-    this._rafIds = [];
+    this._animations = new Set();
 
     // Back button
     el.querySelector('#btn-ch-back').addEventListener('click', () => {
@@ -72,87 +72,40 @@ export const ChapterSelect = {
     // Card interactions - click navigates to game (CSS :hover handles flip)
     el.querySelectorAll('.ch-flip-wrapper.unlocked').forEach(card => {
       const canvas = card.querySelector('.ch-front-idle-canvas');
-      let animationId = null;
-      let frameIndex = 0;
-      let lastFrameTime = 0;
-      const FRAME_DURATION = 70;
-      const TOTAL_FRAMES = 100;
-      const COLS = 11;
-      const ROWS = 10;
-
-      // Hoist img/animate to card scope so click handler can always reference them
-      let img = null;
-      let animate = null;
-      let drawFrame = null;
-
-      if (canvas) {
+      // A full card sheet is 16–17 MB. Fetch it only for an actual hover.
+      if (canvas && window.matchMedia('(hover: hover)').matches) {
         const ctx = canvas.getContext('2d');
-        img = new Image();
-        img.src = canvas.dataset.idle;
-        img.onload = () => {
-          // Set canvas size to match single frame size (not compressed)
-          const frameWidth = img.width / COLS;
-          const frameHeight = img.height / ROWS;
-          canvas.width = frameWidth;
-          canvas.height = frameHeight;
-          // Pre-render first frame
-          drawFrame(0);
-
-          // Auto-play on touch devices
-          if (window.matchMedia('(hover: none)').matches && this._rafIds) {
-            lastFrameTime = 0;
-            animationId = requestAnimationFrame(animate);
-            this._rafIds.push(animationId);
-          }
-        };
-
-        drawFrame = (idx) => {
-          const col = idx % COLS;
-          const row = Math.floor(idx / COLS);
-          const fw = img.width / COLS;
-          const fh = img.height / ROWS;
-          const sx = col * fw;
-          const sy = row * fh;
-
+        const img = new Image();
+        let raf, start;
+        const animate = now => {
+          start ??= now;
+          const frame = Math.floor((now - start) / 70) % 100;
+          const w = img.width / 11, h = img.height / 10;
           ctx.clearRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(img, sx, sy, fw, fh, 0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, (frame % 11) * w, Math.floor(frame / 11) * h,
+            w, h, 0, 0, canvas.width, canvas.height);
+          raf = requestAnimationFrame(animate);
         };
-
-        animate = (timestamp) => {
-          if (!lastFrameTime) lastFrameTime = timestamp;
-          const elapsed = timestamp - lastFrameTime;
-
-          if (elapsed >= FRAME_DURATION) {
-            frameIndex = (frameIndex + 1) % TOTAL_FRAMES;
-            drawFrame(frameIndex);
-            lastFrameTime = timestamp;
-          }
-
-          animationId = requestAnimationFrame(animate);
+        const stop = () => {
+          cancelAnimationFrame(raf);
+          raf = start = undefined;
         };
-
-        // Start animation on hover immediately, stop on leave
+        const play = () => {
+          if (!raf && card.isConnected && card.matches(':hover')) raf = requestAnimationFrame(animate);
+        };
+        img.onload = () => {
+          canvas.width = img.width / 11;
+          canvas.height = img.height / 10;
+          card.classList.add('idle-ready');
+          play();
+        };
         card.addEventListener('mouseenter', () => {
-          if (img.complete) {
-            if (!this._rafIds) return;
-            lastFrameTime = 0;
-            animationId = requestAnimationFrame(animate);
-            this._rafIds.push(animationId);
-          }
+          if (!img.src) img.src = canvas.dataset.idle;
+          else if (img.naturalWidth) play();
         });
-
-        card.addEventListener('mouseleave', () => {
-          if (animationId) {
-            cancelAnimationFrame(animationId);
-            this._rafIds = this._rafIds ? this._rafIds.filter(id => id !== animationId) : [];
-            animationId = null;
-          }
-          frameIndex = 0;
-          if (img.complete) drawFrame(0);
-        });
+        card.addEventListener('mouseleave', stop);
+        this._animations.add(() => { img.onload = null; stop(); });
       }
-
-      const isTouchDevice = () => window.matchMedia('(hover: none)').matches;
 
       card.addEventListener('click', () => {
         const chapterId = parseInt(card.dataset.chapter);
@@ -167,9 +120,7 @@ export const ChapterSelect = {
   },
 
   onLeave() {
-    if (this._rafIds) {
-      this._rafIds.forEach(id => cancelAnimationFrame(id));
-      this._rafIds = null;
-    }
+    this._animations.forEach(stop => stop());
+    this._animations.clear();
   },
 };

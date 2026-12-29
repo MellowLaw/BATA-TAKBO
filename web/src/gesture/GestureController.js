@@ -51,8 +51,9 @@ class GestureController {
     }
     
     if (!this.handDetector && videoEl && canvasEl) {
-      this.handDetector = new HandDetector(videoEl, canvasEl);
-      await this.handDetector.initialize();
+      const detector = new HandDetector(videoEl, canvasEl);
+      await detector.initialize();
+      this.handDetector = detector;
     } else if (this.handDetector && videoEl && canvasEl) {
       this.handDetector.bindElements(videoEl, canvasEl);
     }  
@@ -78,6 +79,7 @@ class GestureController {
    * Stop the camera loops
    */
   stopCamera() {
+    this.currentGesture = this.lastEmittedGesture = 'idle';
     if (this.handDetector) this.handDetector.stop();
     if (this.cameraManager) this.cameraManager.stop();
   }
@@ -110,6 +112,7 @@ class GestureController {
    */
   async _handleDetection(features, hasHand) {
     if (!hasHand) {
+      this.lastEmittedGesture = 'idle';
       this.currentGesture = 'idle';
       if (this.isTesting || state.get('currentScreen') === 'game') {
         state.emit('gesture:detected', 'idle');
@@ -152,35 +155,23 @@ class GestureController {
     }
   }
 
-  async saveModel({ syncToServer = false } = {}) {
+  async saveModel() {
     if (!this.classifier) return;
-    await this.classifier.saveModel();
-    state.set('gestureModelTrained', true);
-    // Only sync to server when explicitly requested (e.g. on back/complete)
-    if (syncToServer) {
-      try { await state._syncToServer(true); } catch(e) {}
+    try {
+      const saved = await this.classifier.saveModel();
+      state.set('gestureModelTrained', saved);
+    } catch (error) {
+      console.warn('Gesture save unavailable', error);
+      if (!this.warnedAboutStorage) {
+        this.warnedAboutStorage = true;
+        alert('This browser could not save gestures. Training will only last until you reload.');
+      }
     }
   }
 
   async resetAllGestures() {
     if (this.classifier) {
       await this.classifier.resetModel();
-    }
-    
-    // Clear gesture model from server (only for logged-in users)
-    try {
-      const session = localStorage.getItem('session');
-      if (session) {
-        const res = await fetch('/auth/gesture-model', {
-          method: 'DELETE',
-          credentials: 'include'
-        });
-        if (!res.ok && res.status !== 401) {
-          console.error('[GestureController] Failed to clear server gesture model:', res.status);
-        }
-      }
-    } catch (err) {
-      console.error('[GestureController] Error clearing server gesture model:', err);
     }
     
     state.set('gestureModelTrained', false);
@@ -191,8 +182,7 @@ class GestureController {
   async resetGestureClass(label) {
     if (this.classifier) {
       await this.classifier.resetClass(label);
-      // Sync updated model to server
-      await this.saveModel({ syncToServer: true });
+      state.set('gestureModelTrained', this.classifier.isLoaded);
     }
     state.emit('gesture:sampleAdded', { label, counts: this.classifier.getClassExampleCount() });
   }
@@ -220,8 +210,7 @@ class GestureController {
     const data = JSON.parse(text);
     this.classifier.importData(data);
     await this.saveModel();
-    // Also sync imported model to server
-    await this.saveModel({ syncToServer: true });
+
   }
 }
 

@@ -2,10 +2,10 @@
  * MainMenu — The main menu screen
  * Features animated background, floating title, and glowing menu buttons
  * Background music fades out when the player clicks Play, but keeps playing
- * for all other menu screens (How to Play, Gesture Setup, Settings, Leaderboard, About).
+ * for all other menu screens (How to Play, Gesture Setup, Settings, About).
  */
 import { state } from '../utils/StateManager.js';
-import { isGuest, confirmGuestLeave } from '../utils/GuestGuard.js';
+
 
 // Module-level audio instance so music persists while browsing sub-menus
 let _bgMusic = null;
@@ -16,7 +16,7 @@ export const MainMenu = {
   render() {
     return `
       <div class="main-menu screen">
-        <video class="main-menu__video" src="/assets/ui/backgrounds/animated_main_menu.mp4" autoplay loop muted playsinline style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0;"></video>
+        <video class="main-menu__video" poster="/assets/ui/backgrounds/background.png" preload="none" loop muted playsinline style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0;"></video>
         <div class="main-menu__bg" style="background-image: none;"></div>
         <div class="main-menu__content">
           <div class="main-menu__title-wrapper">
@@ -30,16 +30,13 @@ export const MainMenu = {
 
           <nav class="main-menu__nav stagger-children" id="main-menu-nav">
             <button class="menu-btn" id="btn-play" data-screen="chapter-select">
-              Play
+              Play as Guest
             </button>
             <button class="menu-btn" id="btn-gesture" data-screen="gesture-training">
               Gesture Setup
             </button>
             <button class="menu-btn" id="btn-howtoplay" data-screen="how-to-play">
               How to Play
-            </button>
-            <button class="menu-btn" id="btn-leaderboard" data-screen="leaderboard">
-              Leaderboard
             </button>
             <button class="menu-btn" id="btn-settings" data-screen="settings">
               Settings
@@ -50,34 +47,31 @@ export const MainMenu = {
           </nav>
         </div>
 
-        <div class="main-menu__version">v0.1.0</div>
-
-        <div class="main-menu__top-right">
-          <div
-            id="icon-profile"
-            title="Profile"
-            style="
-              width: clamp(44px,7vw,56px); height: clamp(44px,7vw,56px);
-              border-radius: 50%; border: 2px solid rgba(255,255,255,0.2);
-              cursor: pointer; overflow: hidden;
-              background: #111; color: #e4cfc0;
-              display: flex; align-items: center; justify-content: center;
-              font-family: 'VCR', monospace; font-size: clamp(16px,2.5vw,22px);
-              font-weight: bold; text-transform: uppercase;
-              transition: border-color 0.2s ease;
-            "
-          >
-<img id="profile-default-img" src="" alt="Profile"
-              style="width:100%; height:100%; object-fit:cover; border-radius:50%; image-rendering:pixelated;" />
-          </div>
-        </div>
+        <div class="main-menu__version">Progress saved in this browser</div>
       </div>
     `;
   },
 
   onEnter(el, params = {}) {
-    // ── Background Music ──────────────────────────────────────────────────
-    this._startMusic();
+    const video = el.querySelector('.main-menu__video');
+    this.video = video;
+    const touch = matchMedia('(pointer: coarse)').matches;
+    // Prioritize the menu artwork. Keep the original movie for players who linger.
+    const animateMenu = () => {
+      video.src = '/assets/ui/backgrounds/animated_main_menu.mp4';
+      video.play().catch(() => {});
+    };
+    if (touch) {
+      if (!navigator.connection?.saveData) {
+        this.videoTimer = setTimeout(animateMenu, 3000);
+      }
+      el.addEventListener('pointerdown', e => {
+        if (!e.target.closest('#btn-play')) this._startMusic();
+      }, { once: true });
+    } else {
+      animateMenu();
+      this._startMusic();
+    }
 
     const nav = el.querySelector('#main-menu-nav');
     const buttons = nav.querySelectorAll('.menu-btn');
@@ -92,6 +86,7 @@ export const MainMenu = {
         // Flash animation (always)
         btn.style.animation = 'flashWhite 0.3s ease';
 
+        clearTimeout(this.videoTimer);
         if (isPlay) {
           // Fade music out, THEN navigate
           this._fadeOutMusic(800, () => {
@@ -115,29 +110,20 @@ export const MainMenu = {
       });
     });
 
-    const profileIcon = el.querySelector('#icon-profile');
-    if (profileIcon) {
-      profileIcon.addEventListener('click', () => {
-        window.__screenManager.navigate('profile-screen');
-      });
-
-      // Populate the avatar asynchronously
-      this._loadProfileAvatar(profileIcon);
-    }
-
-    // Check for admin and update title image
-    this._checkAdminAndUpdateTitle(el);
-
     // Particles background effect
     this._createParticles(el);
   },
 
   onLeave() {
+    clearTimeout(this.videoTimer);
     // Music lifecycle is intentionally managed by the button click handlers:
     //   • Play button  → _fadeOutMusic() already paused & nulled _bgMusic
     //   • Other buttons → music keeps playing in the background while the
     //     player browses sub-menus (Settings, About, etc.)
-    // Nothing to do here.
+    this.video.pause();
+    this.video.removeAttribute('src');
+    this.video.load();
+    this.video = null;
   },
 
   // ── Helpers ────────────────────────────────────────────────────────────
@@ -241,64 +227,6 @@ export const MainMenu = {
         if (onComplete) onComplete();
       }
     }, stepTime);
-  },
-
-  _randomPresetIcon() {
-    const n = (Math.floor(Math.random() * 40) + 1).toString().padStart(2, '0');
-    return `/assets/ui/User Profiles/Icons_${n}.png`;
-  },
-
-  _getOrAssignPreset() {
-    try {
-      const stored = localStorage.getItem('bata_takbo_preset_avatar');
-      if (stored) return stored;
-      const preset = this._randomPresetIcon();
-      localStorage.setItem('bata_takbo_preset_avatar', preset);
-      return preset;
-    } catch(e) {
-      return this._randomPresetIcon();
-    }
-  },
-
-  // Load avatar from /auth/profile and update the icon element
-  async _loadProfileAvatar(iconEl) {
-    // Set the persistent preset as the default immediately
-    const defaultImg = iconEl.querySelector('#profile-default-img');
-    if (defaultImg) defaultImg.src = this._getOrAssignPreset();
-
-    try {
-      const res = await fetch('/auth/profile', { credentials: 'include' });
-      if (!res.ok) return; // guest or error — keep the preset
-      const data = await res.json();
-
-      if (data.avatar_url) {
-        iconEl.innerHTML = `<img src="${data.avatar_url}" alt="avatar"
-          style="width:100%;height:100%;object-fit:cover;border-radius:50%;image-rendering:pixelated;" />`;
-      } else {
-        // Logged in but no custom avatar — use persistent preset
-        iconEl.innerHTML = `<img src="${this._getOrAssignPreset()}" alt="avatar"
-          style="width:100%;height:100%;object-fit:cover;border-radius:50%;image-rendering:pixelated;" />`;
-      }
-    } catch (e) {
-      // Network error or guest — preset already set above
-    }
-  },
-
-  // Check if user is admin and update title image
-  async _checkAdminAndUpdateTitle(el) {
-    try {
-      const res = await fetch('/admin/check', { credentials: 'include' });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data.isAdmin) {
-        const titleImg = el.querySelector('#main-title-img');
-        if (titleImg) {
-          titleImg.src = '/assets/ui/main-title-admin.png';
-        }
-      }
-    } catch (e) {
-      // Silent fail - keep default title
-    }
   },
 
   _createParticles(container) {

@@ -50,8 +50,10 @@ export class ScreenManager {
           currentEl.remove();
         }
 
-        if (addToHistory) {
-          this.history.push(this.activeScreenName);
+        if (name === 'main-menu') {
+          this.history = [];
+        } else if (addToHistory) {
+          this.history.push({ name: this.activeScreenName, params: this.activeParams });
         }
       }
 
@@ -77,6 +79,7 @@ export class ScreenManager {
 
       this.activeScreen = screen;
       this.activeScreenName = name;
+      this.activeParams = params;
     } catch (err) {
       console.error(`[ScreenManager] Navigation to "${name}" failed:`, err);
     } finally {
@@ -88,9 +91,9 @@ export class ScreenManager {
    * Go back to the previous screen
    */
   async back() {
-    if (this.history.length === 0) return;
+    if (this.transitioning || this.history.length === 0) return;
     const prevScreen = this.history.pop();
-    await this.navigate(prevScreen, {}, false);
+    await this.navigate(prevScreen.name, prevScreen.params, false);
   }
 
   /**

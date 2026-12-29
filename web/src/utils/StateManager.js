@@ -2,6 +2,10 @@
  * StateManager — Global state & event bus
  * Centralized state management with pub/sub events
  */
+// The account methods remain in source for the original server edition.
+// Static guards let the bundler drop their network and logout paths.
+const GUEST_ONLY = true;
+
 class StateManager {
   constructor() {
     this._state = {
@@ -10,7 +14,7 @@ class StateManager {
       gestureModelTrained: false,
       settings: this._loadSettings(),
       user: null,
-      isAuthenticated: !this._isGuest(),
+      isAuthenticated: !GUEST_ONLY && !this._isGuest(),
       tutorialComplete: this._loadTutorialState(),
       gestureSetupComplete: this._loadGestureSetupState(),
       practiceTutorialComplete: this._loadPracticeTutorialState(),
@@ -89,7 +93,7 @@ class StateManager {
   _loadSettings() {
     const defaults = {
       camera: {
-        privacyMode: false,
+        privacyMode: true,
         position: 'bottom-left',
         showSkeleton: true,
         quality: 'medium',
@@ -202,6 +206,7 @@ class StateManager {
   }
 
   async logout() {
+    if (GUEST_ONLY) return;
     // ── Step 1: Persist state BEFORE invalidating the JWT ─────────────────
     // _syncToServer() uses the JWT cookie. If we call /auth/logout first,
     // the token is blacklisted and the subsequent save will fail with 401.
@@ -280,18 +285,17 @@ class StateManager {
   }
 
   _isGuest() {
+    if (GUEST_ONLY) return true;
     try {
-      const stored = localStorage.getItem('guest_session');
-      if (stored) {
-        const session = JSON.parse(stored);
-        if (session && session.is_guest === false) return false;
-      }
-    } catch(e) {}
+      return JSON.parse(localStorage.getItem('guest_session'))?.is_guest !== false;
+    } catch {
+      // Legacy guest sessions are stored as opaque strings.
+    }
     return true;
   }
 
   async _syncToServer(syncGesture = false) {
-    if (this._isGuest()) {
+    if (GUEST_ONLY || this._isGuest()) {
       return;
     }
 
@@ -360,21 +364,30 @@ class StateManager {
    * login to override anything that may have leaked from a previous session.
    */
   async hydrateFromServer(isLoginTransition = false) {
-    if (this._isGuest()) {
+    // 'auth' = server rejected the session (401/403) — caller should clear it.
+    // 'network' = transient offline/API-down — session stays valid.
+    this._lastHydrateError = null;
+
+    if (GUEST_ONLY || this._isGuest()) {
       return;
     }
 
     this.set('isAuthenticated', true);
 
-    // Wipe any leftover state so a stale value can never satisfy `state.get(...)`.
-    this._resetAccountState();
-
     try {
       const res = await fetch('/auth/me', { method: 'GET', credentials: 'include' });
       if (!res.ok) {
         console.warn(`[LOAD] /auth/me FAILED status=${res.status}`);
+        this._lastHydrateError = 'auth';
+        this.set('isAuthenticated', false);
         return false;
       }
+
+      // Wipe any leftover state so a stale value can never satisfy
+      // `state.get(...)` — only AFTER the server confirmed the session, so a
+      // transient network failure doesn't nuke local progress for an online-
+      // but-offline-right-now user.
+      this._resetAccountState();
       const { gameData } = await res.json();
 
       if (!gameData) {
@@ -430,6 +443,9 @@ class StateManager {
       return true;
     } catch (e) {
       console.warn('[LOAD] network error —', e.message);
+      // Transient connectivity failure: the JWT cookie is still valid, so
+      // keep the session flag — only auth rejections clear it.
+      this._lastHydrateError = 'network';
       return false;
     }
   }

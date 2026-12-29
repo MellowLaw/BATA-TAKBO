@@ -1481,26 +1481,12 @@ a {
   image-rendering: pixelated;
 }
 
-/* On hover/flipped: static fades, canvas shows */
-.ch-flip-wrapper.unlocked:hover .ch-front-static,
-.ch-flip-wrapper.unlocked.flipped .ch-front-static {
+.ch-flip-wrapper.idle-ready:hover .ch-front-static {
   opacity: 0;
 }
 
-.ch-flip-wrapper.unlocked:hover .ch-front-idle-canvas,
-.ch-flip-wrapper.unlocked.flipped .ch-front-idle-canvas {
+.ch-flip-wrapper.idle-ready:hover .ch-front-idle-canvas {
   opacity: 1;
-}
-
-/* On touch devices, automatically show canvas so sprite animation is visible */
-@media (hover: none) {
-  .ch-flip-wrapper.unlocked .ch-front-static {
-    opacity: 0;
-  }
-
-  .ch-flip-wrapper.unlocked .ch-front-idle-canvas {
-    opacity: 1;
-  }
 }
 
 /* Hover/flipped glow */
@@ -4422,18 +4408,15 @@ a {
   text-align: center;
 }
 
-/* === IN-GAME D-PAD (Female character — pixel arrows, no bg, no border) === */
+/* The side buttons span both rows. Up and down meet at the center. */
 .game-dpad {
   position: absolute;
   z-index: 50;
   display: grid;
-  grid-template-areas:
-    ".    up    ."
-    "left .     right"
-    ".    down  .";
-  grid-template-columns: 1fr 1fr 1fr;
-  grid-template-rows: 1fr 1fr 1fr;
-  gap: 4px;
+  grid-template-areas: "left up right" "left down right";
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  touch-action: none;
   padding: 0;
   background: transparent;
   pointer-events: auto;
@@ -4441,6 +4424,8 @@ a {
 }
 
 .dpad-btn {
+  min-width: 0;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4454,10 +4439,14 @@ a {
   padding: 2px;
 }
 
+.dpad-up { align-items: flex-end; }
+.dpad-down { align-items: flex-start; }
+
 .dpad-arrow-icon {
   display: block;
   width: 100%;
-  height: 100%;
+  height: auto;
+  max-height: 100%;
   object-fit: contain;
   image-rendering: pixelated;
   transition: transform var(--transition-fast), filter var(--transition-fast);

@@ -243,9 +243,9 @@ export const Leaderboard = {
         }
         
         // Get avatar image - use avatar_url if available, otherwise fallback to preset based on username
+        // (rendered via DOM property assignment after innerHTML — never string-interpolated)
         const avatarUrl = entry.avatar_url || this._getPresetAvatar(entry.username);
         const fallbackAvatar = this._getPresetAvatar(entry.username);
-        const avatarHtml = `<img src="${avatarUrl}" alt="${entry.username}" class="lb-avatar-img" onerror="this.src='${fallbackAvatar}'" />`;
         
         const wavesDisplay = sortBy === 'waves' 
           ? `<span class="lb-val-highlight">${entry.waves_survived||0}</span>`
@@ -259,9 +259,7 @@ export const Leaderboard = {
           <div class="lb-entry ${rowClass} ${isMe ? 'lb-entry--me' : ''}"
                style="animation: slideInLeft 0.3s ease forwards; animation-delay: ${i * 0.06}s; opacity: 0;">
             <div class="lb-rank">${rankBadge}</div>
-            <div class="lb-avatar">
-              ${avatarHtml}
-            </div>
+            <div class="lb-avatar" data-lb-avatar-src="${this._escapeAttr(avatarUrl)}" data-lb-avatar-fallback="${this._escapeAttr(fallbackAvatar)}"></div>
             <div class="lb-player">
               <span class="lb-player-name">${entry.username}${isMe ? ' <span class="lb-you">(you)</span>' : ''}</span>
             </div>
@@ -287,6 +285,17 @@ export const Leaderboard = {
         </div>
       `;
 
+      // Build avatar <img> elements via DOM properties (XSS-safe)
+      container.querySelectorAll('[data-lb-avatar-src]').forEach(holder => {
+        const src = this._safeAvatarSrc(holder.getAttribute('data-lb-avatar-src'), holder.getAttribute('data-lb-avatar-fallback'));
+        const img = document.createElement('img');
+        img.className = 'lb-avatar-img';
+        img.alt = '';
+        img.onerror = () => { img.onerror = null; img.src = holder.getAttribute('data-lb-avatar-fallback'); };
+        img.src = src;
+        holder.appendChild(img);
+      });
+
     } catch (e) {
       container.innerHTML = `
         <div class="lb-error">
@@ -295,6 +304,22 @@ export const Leaderboard = {
           <button class="lb-retry-btn" onclick="location.reload()">Try Again</button>
         </div>`;
     }
+  },
+
+  _safeAvatarSrc(url, fallback) {
+    if (typeof url === 'string' && /^\/assets\/ui\/User Profiles\/Icons_\d{2}\.png$/.test(url)) {
+      return url;
+    }
+    return fallback;
+  },
+
+  _escapeAttr(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
   },
 
   _getPresetAvatar(username) {

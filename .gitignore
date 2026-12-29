@@ -10,6 +10,9 @@ node_modules/
 # ── Build output ─────────────────────────────────────────────
 web/dist/
 web/dist-ssr/
+web/Bata-Takbo-Guest.zip
+web/dist-mobile/
+web/Bata-Takbo-Mobile.zip
 
 # ── Database files ───────────────────────────────────────────
 server/database.sqlite

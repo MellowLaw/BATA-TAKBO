@@ -58,6 +58,9 @@ export class Player {
   }
 
   move(direction) {
+    if (this.scene.isGameOver || this.hp <= 0 || this.scene.scene.isPaused()) return;
+    if (this.vineInput) return this.vineInput(direction);
+    if (this.horizontalOnly && (direction === 'up' || direction === 'down')) return;
     if (this.isMoving || this.isFrozen || this.isPetrified) return;
 
     // Siren's Lure: reverse controls
@@ -86,6 +89,8 @@ export class Player {
     if (targetRow < 0) targetRow = 0;
     if (targetRow >= this.grid.rows) targetRow = this.grid.rows - 1;
 
+    if (targetCol === this.col && targetRow === this.row) return;
+
     // Check Chapter 2 Obstacles
     if (this.grid.cells[targetRow][targetCol].status === 'locked') return;
 
@@ -104,8 +109,9 @@ export class Player {
 
     const targetPos = this.grid.getPixelPosition(this.col, this.row);
 
-    // Play directional dash animation
-    this.sprite.play(`dash_${direction}`);
+    // Play directional dash animation — use the ACTUAL movement direction so
+    // charmed players don't visibly walk backwards
+    this.sprite.play(`dash_${actDir}`);
 
     // Calculate duration: overclock = 40ms, speed boost = 75ms, dash = 200ms, normal = 150ms
     let duration = this.isOverclocked ? 40 : this.isSpeedBoosted ? 75 : 150;
@@ -117,11 +123,12 @@ export class Player {
       if (this.dashCharges <= 0) {
         this.hasDash = false;
         this.dashCharges = 0;
+        this.scene.events.emit('buff:remove', 'dash');
         this.scene.player?.sprite?.clearTint();
       }
     }
 
-    this.scene.tweens.add({
+    this._moveTween = this.scene.tweens.add({
       targets: this.sprite,
       x: targetPos.x,
       y: targetPos.y,
@@ -165,7 +172,7 @@ export class Player {
 
     const targetPos = this.grid.getPixelPosition(this.col, this.row);
     
-    this.scene.tweens.add({
+    this._forceTween = this.scene.tweens.add({
       targets: this.sprite,
       x: targetPos.x,
       y: targetPos.y,
@@ -179,11 +186,12 @@ export class Player {
   }
 
   takeDamage() {
-    if (this.isInvulnerable || this.isInvincible || this.isInvisible || this.isGhost || this.hp <= 0) return;
+    if (this.scene.isGameOver || this.isInvulnerable || this.isInvincible || this.isInvisible || this.isGhost || this.hp <= 0) return;
 
     // COUNTER: absorb exactly one hit
     if (this.hasCounter) {
       this.hasCounter = false;
+      this.scene.events.emit('buff:remove', 'counter');
       this.scene.player?.sprite?.clearTint();
       if (this.scene._counterRing && this.scene._counterRing.active) {
         this.scene.tweens.add({ targets: this.scene._counterRing, alpha: 0, scaleX: 2, scaleY: 2, duration: 300, onComplete: () => this.scene._counterRing.destroy() });
@@ -193,6 +201,7 @@ export class Player {
     }
     
     this.hp--;
+    this.tookDamageThisWave = true; // consumed by endless-mode wave judgement
     this.scene.events.emit('player:health_changed', this.hp);
 
     // Play damage SFX

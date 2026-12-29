@@ -8,15 +8,15 @@ export const HowToPlay = {
   render() {
     const tutorials = [
       { id: 1, title: 'Movement', img: '/assets/ui/tutorials/tuts1.png', desc: 'Move your character to avoid attacks. Make sure to avoid the red tiles as a warning. Use hand gestures or arrow keys.' },
-      { id: 2, title: 'Health / Lives', img: '/assets/ui/tutorials/tuts2.png', desc: 'Avoid getting hit to preserve your lives. Collect the "KWINTAS NG MANGKUKULAM" to restore health!' },
-      { id: 3, title: 'Power Ups & Loots', img: '/assets/ui/tutorials/tuts3.png', desc: 'Find power-ups and loots by picking up chests scattered on the plain to gain advantages. WARNING: BE CAUTIOUS WITH THE CHEST YOURE PICKING.' },
+      { id: 2, title: 'Health / Lives', img: '/assets/ui/tutorials/tuts2.png', desc: 'Avoid getting hit to preserve your lives. Collect garlic or rubies to restore health!' },
+      { id: 3, title: 'Power Ups & Loots', img: '/assets/ui/tutorials/tuts3.png', desc: 'Open chests for power-ups. Watch out for cursed chests that heal the boss!' },
       { id: 4, title: 'Attacking the Boss', img: '/assets/ui/tutorials/tuts4.png', desc: 'Find the rainbow sword to deal damage to the boss. After dodging attacks, a sword will appear — move to it quickly to strike back!' },
     ];
 
     const slidesHtml = tutorials.map((tut, i) => `
       <div class="htp-slide ${i === 0 ? 'active' : ''}" data-slide="${i}">
         <div class="htp-slide-content">
-          <img src="${tut.img}" alt="${tut.title}" class="htp-slide-img" />
+          <img data-src="${tut.img}" alt="${tut.title}" class="htp-slide-img" />
           <div class="htp-slide-text">
             <h3 class="htp-slide-title">${tut.title}</h3>
             <p class="htp-slide-desc">${tut.desc}</p>
@@ -77,7 +77,16 @@ export const HowToPlay = {
     let currentSlide = 0;
     const totalSlides = slides.length;
 
+    const loadSlide = i => {
+      const image = slides[i]?.querySelector('img');
+      if (image && !image.hasAttribute('src')) image.src = image.dataset.src;
+    };
     const showSlide = (index) => {
+      loadSlide(index);
+      const current = slides[index].querySelector('img');
+      current.decode().then(() => {
+        if (current.isConnected && currentSlide === index) loadSlide(index + 1);
+      }).catch(() => {});
       slides.forEach((slide, i) => {
         slide.classList.toggle('active', i === index);
       });
@@ -89,6 +98,8 @@ export const HowToPlay = {
         playBtn.style.display = index === totalSlides - 1 ? 'block' : 'none';
       }
     };
+
+    showSlide(0);
 
     const nextSlide = () => {
       showSlide((currentSlide + 1) % totalSlides);

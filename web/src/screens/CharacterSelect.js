@@ -100,7 +100,7 @@ export const CharacterSelect = {
 
     // ── Step 2: pick control → navigate ─────────────────────────────────────
     step2.querySelectorAll('.cs-item').forEach(item => {
-      item.addEventListener('click', () => {
+      item.addEventListener('click', async () => {
         const control = item.dataset.control;
         this._control = control;
 
@@ -108,9 +108,13 @@ export const CharacterSelect = {
         if (!gender) return;
 
         if (control === 'gesture') {
-          // Check actual gesture counts - not just state flags which can be stale
+          // Check actual gesture counts - not just state flags which can be stale.
+          // Match the setup minimum, including a neutral pose.
+          await gestureController.initialize(null, null);
+          if (!el.isConnected) return;
           const counts = gestureController.getSampleCounts();
-          const hasTrainedGestures = Object.values(counts).some(c => c >= 50);
+          const DIRECTIONS = ['up', 'down', 'left', 'right', 'idle'];
+          const hasTrainedGestures = DIRECTIONS.every(d => (counts[d] || 0) >= 200);
           if (!hasTrainedGestures) {
             // Show popup explaining gestures need to be set up first
             const dialogue = new DialogueBox('cs-step-2');

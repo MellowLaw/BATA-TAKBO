@@ -2,15 +2,31 @@
  * HandDetector
  * Wraps MediaPipe Hands to process video frames and extract normalized landmarks.
  */
-const { Hands, HAND_CONNECTIONS } = window;
-const { Camera } = window;
+// Vite emits the installed MediaPipe runtime as static assets. Only load it on camera use.
+const assets = import.meta.glob([
+  '../../node_modules/@mediapipe/hands/*.{js,data,wasm,binarypb}',
+  '../../node_modules/@mediapipe/hands/hand_landmark_lite.tflite'
+], {
+  query: '?url&no-inline', import: 'default', eager: true
+});
+const locateFile = name => assets['../../node_modules/@mediapipe/hands/' + name];
+
+async function loadHands() {
+  if (window.Hands) return;
+  await new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = locateFile('hands.js');
+    script.onload = resolve;
+    script.onerror = reject;
+    document.head.appendChild(script);
+  });
+}
 
 export class HandDetector {
   constructor(videoElement, canvasElement) {
     this.hands = null;
-    this.camera = null;
+    this.frameId = null;
     this.bindElements(videoElement, canvasElement);
-    this.lastLandmarks = [];
     this.lastLandmarks = [];
     this.onResultsCallback = null;
     this.showSkeleton = true;
@@ -22,38 +38,13 @@ export class HandDetector {
     this.canvas = canvasElement;
     this.ctx = canvasElement ? canvasElement.getContext('2d') : null;
 
-    // Lower resolution on mobile for performance
-    const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    this._camW = isMobile ? 320 : 640;
-    this._camH = isMobile ? 240 : 480;
-
-    // Throttle: only send a frame to MediaPipe every N ms
-    this._frameInterval = isMobile ? 50 : 33; // ~20fps mobile, ~30fps desktop
-    this._lastFrameTime = 0;
-    
-    if (this.camera) this.camera.stop();
-    if (this.video && this.hands) {
-      this.camera = new Camera(this.video, {
-        onFrame: async () => {
-          if (!this.video.paused && !this.video.ended) {
-            const now = performance.now();
-            if (now - this._lastFrameTime < this._frameInterval) return;
-            this._lastFrameTime = now;
-            await this.hands.send({ image: this.video });
-          }
-        },
-        width: this._camW,
-        height: this._camH
-      });
-    }
+    this.stop();
+    this._frameInterval = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 50 : 33;
   }
 
   async initialize() {
-    this.hands = new Hands({
-      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
-    });
-
-    const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    await loadHands();
+    this.hands = new window.Hands({ locateFile });
     this.hands.setOptions({
       maxNumHands: 1,
       modelComplexity: 0,          // Always use lite model — fast enough for KNN
@@ -64,18 +55,35 @@ export class HandDetector {
 
     this.hands.onResults(this._onResults.bind(this)); // register ONCE
 
-    // Initialize the camera loop now that hands is ready
-    if (this.video) {
-      this.bindElements(this.video, this.canvas);
-    }
+    await this.hands.initialize();
   }
 
+  // CameraManager owns the only stream. Never queue inference behind a slow frame.
   start() {
-    if (this.camera) this.camera.start();
+    this.stop();
+    const generation = this.generation;
+    let last = -Infinity;
+    const tick = async now => {
+      if (generation !== this.generation) return;
+      if (this.video.readyState >= 2 && !this.video.paused && now - last >= this._frameInterval) {
+        last = now;
+        try {
+          await this.hands.send({ image: this.video });
+        } catch (error) {
+          console.warn('Hand tracking stopped', error);
+          this.onResultsCallback?.([], false);
+          return;
+        }
+      }
+      if (generation === this.generation) this.frameId = requestAnimationFrame(tick);
+    };
+    this.frameId = requestAnimationFrame(tick);
   }
 
   stop() {
-    if (this.camera) this.camera.stop();
+    this.generation = (this.generation || 0) + 1;
+    cancelAnimationFrame(this.frameId);
+    this.frameId = null;
   }
 
   onResults(callback) {
@@ -114,7 +122,7 @@ export class HandDetector {
         // Draw Connections
         this.ctx.strokeStyle = '#ff6b1a';
         this.ctx.lineWidth = 3;
-        HAND_CONNECTIONS.forEach(pair => {
+        window.HAND_CONNECTIONS.forEach(pair => {
           const pt1 = landmarks[pair[0]];
           const pt2 = landmarks[pair[1]];
           if (!pt1 || !pt2) return;

@@ -289,6 +289,13 @@ export const LoginScreen = {
 
   async onEnter(el, data) {
     this.container = el;
+    // Password-reset email links arrive as ?reset_token=... — main.js strips
+    // the URL and forwards the token here. Render the reset card directly.
+    if (data && data.resetToken) {
+      this.container.innerHTML = this.renderResetPasswordCard();
+      this.bindResetPasswordEvents(data.resetToken);
+      return;
+    }
     this.bindWelcomeEvents();
   },
 
@@ -445,9 +452,6 @@ export const LoginScreen = {
           this.bindMfaVerifyEvents();
           return;
         } else if (res.ok && data.success) {
-          if (data.token) {
-            localStorage.setItem('bata_takbo_jwt', data.token);
-          }
           localStorage.setItem('guest_session', JSON.stringify({ is_guest: false, username }));
           await state.hydrateFromServer(true);
           if (window.__screenManager) {
@@ -1237,15 +1241,14 @@ export const LoginScreen = {
         let shouldEnable = false;
 
         if (res.ok && data.success) {
-          if (data.token) {
-            localStorage.setItem('bata_takbo_jwt', data.token);
-          }
           localStorage.removeItem('guest_session');
           localStorage.setItem('guest_session', JSON.stringify({ is_guest: false, username }));
           
           // DO NOT reset account state here!
           // We want to keep the guest state currently in memory and sync it up to the new account.
-          await state._syncToServer();
+          // syncGesture=true so the guest's trained gesture model migrates to
+          // the account instead of staying device-local forever.
+          await state._syncToServer(true);
           
           if (window.__screenManager) {
             window.__screenManager.navigate('loading-screen', { target: 'main-menu' }, false);
@@ -1389,9 +1392,6 @@ export const LoginScreen = {
         const data = await res.json();
 
         if (res.ok && data.success) {
-          if (data.token) {
-            localStorage.setItem('bata_takbo_jwt', data.token);
-          }
           localStorage.setItem('guest_session', JSON.stringify({ is_guest: false, username: this._mfaUsername }));
           this._mfaTempToken = null;
           this._mfaUsername = null;

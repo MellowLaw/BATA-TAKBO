@@ -289,7 +289,12 @@ export const ProfileScreen = {
         }
       };
       const imgSrc = avatarUrl || _getOrAssignPreset();
-      pAvatar.innerHTML = `<img src="${imgSrc}" style="width:100%;height:100%;object-fit:cover;border-radius:2px;image-rendering:pixelated;" alt="avatar" />`;
+      pAvatar.innerHTML = '';
+      const img = document.createElement('img');
+      img.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:2px;image-rendering:pixelated;';
+      img.alt = 'avatar';
+      img.src = imgSrc;
+      pAvatar.appendChild(img);
     }
     
     const pUser = el.querySelector('#profile-username');
@@ -894,12 +899,21 @@ export const ProfileScreen = {
 
     let selectedAvatarUrl = undefined; // undefined = no change, null = reset to initial, string = new image
 
+    // XSS-safe image preview: build <img> via DOM properties, never string HTML
+    const setPreviewImg = (src) => {
+      previewBox.innerHTML = '';
+      const img = document.createElement('img');
+      img.style.cssText = 'width:100%;height:100%;object-fit:contain;border-radius:6px;';
+      img.src = src;
+      previewBox.appendChild(img);
+    };
+
     // Load current avatar into preview
     const currentAvatar = document.querySelector('#id-card-avatar');
     if (currentAvatar) {
       const img = currentAvatar.querySelector('img');
       if (img) {
-        previewBox.innerHTML = `<img src="${img.src}" style="width:100%;height:100%;object-fit:contain;border-radius:6px;" />`;
+        setPreviewImg(img.src);
         selectedAvatarUrl = img.src;
       } else {
         previewBox.textContent = currentAvatar.textContent || '?';
@@ -918,9 +932,9 @@ export const ProfileScreen = {
         // Select this one
         option.style.border = '3px solid #e4cfc0';
         option.style.transform = 'scale(1.08)';
-        
+
         selectedAvatarUrl = option.dataset.src;
-        previewBox.innerHTML = `<img src="${selectedAvatarUrl}" style="width:100%;height:100%;object-fit:contain;border-radius:6px;" />`;
+        setPreviewImg(selectedAvatarUrl);
         confirmBtn.disabled = false;
         msg.textContent = '';
       });
@@ -936,31 +950,10 @@ export const ProfileScreen = {
       });
     }
 
-    // Upload from file
-    uploadBtn.addEventListener('click', () => fileInput.click());
-    fileInput.addEventListener('change', () => {
-      const file = fileInput.files[0];
-      if (!file) return;
-      if (!file.type.startsWith('image/')) {
-        msg.textContent = 'Please select a valid image file.';
-        return;
-      }
-      if (file.size > 2 * 1024 * 1024) {
-        msg.textContent = 'Image must be under 2MB.';
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        selectedAvatarUrl = e.target.result;
-        previewBox.innerHTML = `<img src="${selectedAvatarUrl}" style="width:100%;height:100%;object-fit:contain;border-radius:6px;" />`;
-        presetOptions.forEach(opt => {
-          opt.style.border = '2px solid #444';
-          opt.style.transform = 'scale(1)';
-        });
-        confirmBtn.disabled = false;
-        msg.textContent = '';
-      };
-      reader.readAsDataURL(file);
+    // Upload from file — custom uploads are no longer supported server-side
+    uploadBtn.addEventListener('click', () => {
+      msg.textContent = 'Custom uploads are disabled. Please pick one of the preset icons.';
+      msg.style.color = '#e4cfc0';
     });
 
     // Reset button — pick a random preset
@@ -971,7 +964,7 @@ export const ProfileScreen = {
       });
       const n = (Math.floor(Math.random() * 40) + 1).toString().padStart(2, '0');
       selectedAvatarUrl = `/assets/ui/User Profiles/Icons_${n}.png`;
-      previewBox.innerHTML = `<img src="${selectedAvatarUrl}" style="width:100%;height:100%;object-fit:contain;border-radius:6px;" />`;
+      setPreviewImg(selectedAvatarUrl);
       confirmBtn.disabled = false;
       msg.textContent = '';
     });
@@ -999,7 +992,12 @@ export const ProfileScreen = {
           const pAvatar = document.querySelector('#id-card-avatar');
           if (pAvatar) {
             if (selectedAvatarUrl) {
-              pAvatar.innerHTML = `<img src="${selectedAvatarUrl}" style="width:100%;height:100%;object-fit:cover;border-radius:2px;" alt="avatar" />`;
+              pAvatar.innerHTML = '';
+              const img = document.createElement('img');
+              img.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:2px;';
+              img.alt = 'avatar';
+              img.src = selectedAvatarUrl;
+              pAvatar.appendChild(img);
             } else {
               const name = document.querySelector('#profile-username');
               pAvatar.textContent = (name?.textContent || '?').charAt(0).toUpperCase();

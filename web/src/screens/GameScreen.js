@@ -1,11 +1,9 @@
 /**
  * GameScreen — The bridge between the web UI and the Phaser Engine
  */
-import * as Phaser from 'phaser';
+import { orientationManager } from '../utils/OrientationManager.js';
 import { state } from '../utils/StateManager.js';
 import { audioManager } from '../game/AudioManager.js';
-import { GameScene } from '../game/GameScene.js';
-import { HUDScene } from '../game/HUDScene.js';
 import { ChapterLoadingScreen } from './ChapterLoadingScreen.js';
 import { gestureController } from '../gesture/GestureController.js';
 
@@ -14,7 +12,7 @@ export const GameScreen = {
     return `
       <div class="game-screen screen">
         ${ChapterLoadingScreen.render()}
-        <!-- Phaser engine mounts here -->
+        <div id="game-stage" style="position:absolute;left:50%;top:50%;transform-origin:center;">
         <div id="phaser-container" style="width: 100%; height: 100%;"></div>
         
         <!-- Live Camera feed overlay (positioned by HUDScene over the bottom-left box) -->
@@ -32,7 +30,7 @@ export const GameScreen = {
           opacity: 0;
           transition: opacity 0.5s ease;
         ">
-          <video id="game-video" style="width: 100%; height: 100%; object-fit: contain;"></video>
+          <video id="game-video" style="visibility:hidden; width: 100%; height: 100%; object-fit: contain;"></video>
           <canvas id="game-canvas" width="640" height="480" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;"></canvas>
         </div>
 
@@ -68,35 +66,6 @@ export const GameScreen = {
           touch-action: manipulation;
         ">&#9612;&#9612;</button>
 
-        <!-- ⚠️ DEBUG ONLY — Admin-only force-end buttons -->
-        <div id="debug-toolbar" style="
-          position: absolute;
-          top: 10px;
-          right: 10px;
-          z-index: 9999;
-          display: none;
-          gap: 8px;
-        ">
-          <button id="btn-debug-lose" style="
-            font-family: monospace;
-            font-size: 11px;
-            padding: 4px 10px;
-            background: rgba(180,0,0,0.85);
-            color: white;
-            border: 1px solid red;
-            cursor: pointer;
-            border-radius: 4px;
-          ">💀 FORCE LOSE</button>
-          <button id="btn-debug-win" style="
-            font-family: monospace;
-            font-size: 11px;
-            padding: 4px 10px;
-            background: rgba(0,140,0,0.85);
-            color: white;
-            border: 1px solid lime;
-            cursor: pointer;
-            border-radius: 4px;
-          ">🏆 FORCE WIN</button>
         </div>
 
         <div id="pause-menu" class="hidden" style="
@@ -160,7 +129,25 @@ export const GameScreen = {
   },
 
   async onEnter(el, params) {
-    this.container = el.querySelector('#phaser-container');
+    const overlay = el.querySelector('#game-loading-overlay');
+    const status = overlay.querySelector('#chapter-load-status');
+    const progress = overlay.querySelector('#chapter-progress');
+    const failed = () => {
+      gestureController.stopCamera();
+      overlay.innerHTML = '<p>Chapter download failed. Check your connection.</p><button class="menu-btn">Retry</button>';
+      overlay.querySelector('button').onclick = () => window.__screenManager.navigate('game-screen', params, false);
+    };
+    // Leave Phaser out of the first menu download.
+    let Phaser, GameScene, HUDScene;
+    try {
+      [Phaser, { GameScene }, { HUDScene }] = await Promise.all([
+        import('phaser'), import('../game/GameScene.js'), import('../game/HUDScene.js')
+      ]);
+    } catch (error) {
+      console.error('Game download failed', error);
+      failed();
+      return;
+    }
     this.videoEl = el.querySelector('#game-video');
     this.canvasEl = el.querySelector('#game-canvas');
     this.pauseMenu = el.querySelector('#pause-menu');
@@ -172,53 +159,56 @@ export const GameScreen = {
       tipEl.textContent = ChapterLoadingScreen.tips[Math.floor(Math.random() * ChapterLoadingScreen.tips.length)];
     }
 
-    // Hide overlay when Phaser is completely ready and assets are loaded
-    this.unsubGameReady = state.on('game:scene_created', () => {
-      const overlay = el.querySelector('#game-loading-overlay');
-      if (overlay) {
-        overlay.style.opacity = '0';
-        setTimeout(() => overlay.remove(), 500);
-      }
+    this.unsubProgress = state.on('game:progress', fraction => {
+      const percent = Math.min(99, Math.floor(100 * fraction));
+      progress.value = percent;
+      status.textContent = 'LOADING ' + percent + '%';
     });
-    
+    this.unsubFailure = state.on('game:load_failed', failed);
+    let scenesReady = false;
+    this.unsubGameReady = state.on('game:scene_created', () => {
+      scenesReady = true;
+      this._onWindowResize();
+      this._pauseIfObscured?.();
+      progress.value = 100;
+      status.textContent = 'READY';
+      overlay.style.pointerEvents = 'none';
+      overlay.style.opacity = '0';
+      setTimeout(() => overlay.remove(), 500);
+    });
+
     const chapterId = params.chapterId || 1;
     this.chapterId = chapterId;
-    const isTutorial = params.isTutorial || false;
-    const isPracticeTutorial = params.isPracticeTutorial || false;
-    const isEndless = params.isEndless || false;
-    const character = params.character || state.get('selectedCharacter') || 'male';
-    const control = params.control || state.get('selectedControl') || 'keyboard';
+    // Remember run context so RESTART can reproduce the exact same mode
+    this._runParams = {
+      chapterId,
+      character: params.character || state.get('selectedCharacter') || 'male',
+      control: params.control || state.get('selectedControl') || 'keyboard',
+      isTutorial: params.isTutorial || false,
+      isPracticeTutorial: params.isPracticeTutorial || false,
+      isEndless: params.isEndless || false
+    };
+    const isTutorial = this._runParams.isTutorial;
+    const isPracticeTutorial = this._runParams.isPracticeTutorial;
+    const isEndless = this._runParams.isEndless;
+    const character = this._runParams.character;
+    let control = this._runParams.control;
     state.set('selectedCharacter', character);
     state.set('selectedControl', control);
-
-    // Anti-cheat Game Session Initialization
-    let sessionId = null;
-    if (isEndless && state.get('isAuthenticated')) {
-      try {
-        const response = await fetch('/leaderboard/start-endless', {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ chapterId })
-        });
-        if (response.ok) {
-          const data = await response.json();
-          sessionId = data.sessionId;
-          console.log('[Anti-Cheat] Game session established:', sessionId);
-        }
-      } catch (err) {
-        console.warn('[Anti-Cheat] Failed to establish game session:', err);
-      }
-    }
 
     // 1. Boot up ML Gestures only if gesture control was selected
     const pip = el.querySelector('#game-camera-pip');
     if (control === 'gesture') {
+      status.textContent = 'STARTING CAMERA...';
       try {
         await gestureController.initialize(this.videoEl, this.canvasEl);
         await gestureController.startCamera();
       } catch (e) {
-        console.warn('Camera failed to start in game', e);
+        gestureController.stopCamera();
+        control = this._runParams.control = 'keyboard';
+        state.set('selectedControl', control);
+        pip.style.display = 'none';
+        alert('Camera unavailable. Use the arrow keys or the on-screen controls for this run.');
       }
 
       // Camera permission popup exits fullscreen — restore on next touch
@@ -226,7 +216,7 @@ export const GameScreen = {
 
       // 2. Adjust PiP view depending on settings
       const currentSettings = state.get('settings');
-      if (currentSettings && currentSettings.camera && !currentSettings.camera.showSkeleton && currentSettings.camera.privacyMode) {
+      if (!currentSettings.camera.showSkeleton && currentSettings.camera.privacyMode) {
         pip.style.display = 'none';
       }
     } else {
@@ -234,16 +224,55 @@ export const GameScreen = {
       if (pip) pip.style.display = 'none';
     }
 
-    // 3. Initialize Game Engine
-    // FIX: Don't auto-start scenes. Add them manually to prevent double-creation.
+    if (control === 'keyboard') {
+      // Decode the controls before starting the first attack on a slow link.
+      status.textContent = 'LOADING CONTROLS...';
+      try {
+        await Promise.all(['up', 'down', 'left', 'right'].map(dir => {
+          const arrow = new Image();
+          arrow.src = '/assets/ui/dpad/arrow-' + dir + '.png';
+          return arrow.decode();
+        }));
+      } catch {
+        failed();
+        return;
+      }
+    }
+    // One coordinate space for attacks, movement tweens, camera and touch controls.
+    const stage = el.querySelector('#game-stage');
+    const width = 1280, height = 720;
+    stage.style.width = width + 'px';
+    stage.style.height = height + 'px';
+    this._onWindowResize = () => {
+      const scale = Math.min(el.clientWidth / width, el.clientHeight / height);
+      if (!scale) return;
+      // Expand only the view. Movement and in-flight tweens stay in the
+      // original coordinate system even when the browser chrome changes.
+      const viewWidth = scenesReady ? Math.max(width, Math.ceil(el.clientWidth / scale)) : width;
+      stage.style.width = viewWidth + 'px';
+      stage.style.transform = 'translate(-50%, -50%) scale(' + scale + ')';
+      if (scenesReady) {
+        const extra = viewWidth - width;
+        if (this.game.scale.width !== viewWidth) this.game.scale.resize(viewWidth, height);
+        const scene = this.game.scene.getScene('GameScene');
+        const hud = this.game.scene.getScene('HUDScene');
+        scene.cameras.main.setScroll(-extra / 2, 0);
+        const { panelImg, panelRect } = scene.grid;
+        panelImg.setScale(Math.max(height / panelImg.height, (panelRect.w + extra) / panelImg.width));
+        hud.layoutWideView(extra);
+      }
+      this.game?.scale?.updateBounds();
+    };
+    this._onWindowResize();
+    window.addEventListener('resize', this._onWindowResize);
+    if (window.ResizeObserver) {
+      this._containerObserver = new ResizeObserver(this._onWindowResize);
+      this._containerObserver.observe(el);
+    }
     const config = {
       type: Phaser.AUTO,
       parent: 'phaser-container',
-      scale: {
-        mode: Phaser.Scale.RESIZE,
-        width: '100%',
-        height: '100%'
-      },
+      scale: { mode: Phaser.Scale.NONE, width, height },
       pixelArt: true,
       transparent: true,
       physics: {
@@ -255,38 +284,9 @@ export const GameScreen = {
 
     this.game = new Phaser.Game(config);
 
-    // Refresh Phaser scale on viewport changes (fullscreen toggle, window resize, orientation)
-    this._onWindowResize = () => {
-      if (!this.game || !this.game.scale) return;
-      // Immediate refresh for resize events
-      this.game.scale.refresh();
-    };
-
-    this._onFullscreenChange = () => {
-      if (!this.game || !this.game.scale) return;
-      // Delay refresh on fullscreen change — browser needs time to update viewport
-      // dimensions before Phaser reads them, otherwise black bars appear
-      const doRefresh = () => {
-        if (!this.game || !this.game.scale) return;
-        // Force container to fill new viewport
-        if (this.container) {
-          this.container.style.width  = '100%';
-          this.container.style.height = '100%';
-        }
-        this.game.scale.refresh();
-      };
-      setTimeout(doRefresh, 50);
-      setTimeout(doRefresh, 200); // second pass for slow browsers
-    };
-
-    window.addEventListener('resize', this._onWindowResize);
-    window.addEventListener('orientationchange', this._onFullscreenChange);
-    document.addEventListener('fullscreenchange', this._onFullscreenChange);
-    document.addEventListener('webkitfullscreenchange', this._onFullscreenChange);
-
     // Add scenes manually ONCE with the correct data, preventing double-start
     this.game.events.on('ready', () => {
-      this.game.scene.add('GameScene', GameScene, true, { chapterId, isTutorial, isPracticeTutorial, isEndless, character, control, sessionId });
+      this.game.scene.add('GameScene', GameScene, true, { chapterId, isTutorial, isPracticeTutorial, isEndless, character, control });
       this.game.scene.add('HUDScene', HUDScene, false);
       // GameScene.create() will call scene.launch('HUDScene') when ready
     });
@@ -300,43 +300,21 @@ export const GameScreen = {
     }
 
     this.unsubGamePause = state.on('game:pause', () => {
+      if (this.isPaused || this.game?.scene.getScene('GameScene')?.isGameOver) return;
       if (domPauseBtn) domPauseBtn.style.display = 'none';
       this.togglePause(true);
     });
+    this._pauseIfObscured = () => {
+      if ((document.hidden || !orientationManager.isLandscape) &&
+          this.game?.scene.getScene('GameScene')?.player) state.emit('game:pause');
+    };
+    orientationManager.onOrientationChange(this._pauseIfObscured);
+    document.addEventListener('visibilitychange', this._pauseIfObscured);
     el.querySelector('#btn-resume').addEventListener('click', () => {
       if (domPauseBtn) domPauseBtn.style.display = '';
       this.togglePause(false);
     });
 
-    // ⚠️ DEBUG — Force lose/win (admin only)
-    const debugToolbar = el.querySelector('#debug-toolbar');
-    if (debugToolbar && state.get('isAuthenticated')) {
-      fetch('/admin/check', { credentials: 'include' })
-        .then(r => r.ok ? r.json() : { isAdmin: false })
-        .then(data => {
-          if (data && data.isAdmin) {
-            debugToolbar.style.display = 'flex';
-          }
-        })
-        .catch(() => { /* not admin / offline — keep hidden */ });
-    }
-
-    // Debug buttons (only in full GameScreen layout)
-    const btnDebugLose = el.querySelector('#btn-debug-lose');
-    const btnDebugWin = el.querySelector('#btn-debug-win');
-    if (btnDebugLose) {
-      btnDebugLose.addEventListener('click', () => {
-        const gs = this.game && this.game.scene.getScene('GameScene');
-        if (gs && !gs.isGameOver) gs.showGameOver(false);
-      });
-    }
-    if (btnDebugWin) {
-      btnDebugWin.addEventListener('click', () => {
-        const gs = this.game && this.game.scene.getScene('GameScene');
-        if (gs && !gs.isGameOver) gs.showGameOver(true);
-      });
-    }
-    
     // Wire up Pause Audio Toggles
     const btnPauseMusic = el.querySelector('#btn-pause-music');
     const btnPauseSfx   = el.querySelector('#btn-pause-sfx');
@@ -419,7 +397,9 @@ export const GameScreen = {
     const btnQuit = el.querySelector('#btn-quit');
     if (btnRestart) {
       btnRestart.addEventListener('click', () => {
-        window.__screenManager.navigate('game-screen', { chapterId, character, control, isEndless }, false);
+        // Reuse the full captured run context — restarting a tutorial or
+        // practice run must not silently boot it as a normal lethal game.
+        window.__screenManager.navigate('game-screen', { ...(this._runParams || { chapterId, character, control, isEndless }) }, false);
       });
     }
     if (btnQuit) {
@@ -430,6 +410,13 @@ export const GameScreen = {
   },
 
   onLeave() {
+    if (this._pauseIfObscured) {
+      orientationManager.offOrientationChange(this._pauseIfObscured);
+      document.removeEventListener('visibilitychange', this._pauseIfObscured);
+      this._pauseIfObscured = null;
+    }
+    this.unsubProgress?.();
+    this.unsubFailure?.();
     if (this.unsubGameReady) {
       this.unsubGameReady();
       this.unsubGameReady = null;
@@ -439,18 +426,17 @@ export const GameScreen = {
       this.unsubGamePause = null;
     }
     if (this.game) {
+      audioManager.stopMusic();
       this.game.destroy(true);
       this.game = null;
+    }
+    if (this._containerObserver) {
+      this._containerObserver.disconnect();
+      this._containerObserver = null;
     }
     if (this._onWindowResize) {
       window.removeEventListener('resize', this._onWindowResize);
       this._onWindowResize = null;
-    }
-    if (this._onFullscreenChange) {
-      window.removeEventListener('orientationchange', this._onFullscreenChange);
-      document.removeEventListener('fullscreenchange', this._onFullscreenChange);
-      document.removeEventListener('webkitfullscreenchange', this._onFullscreenChange);
-      this._onFullscreenChange = null;
     }
     if (state.get('selectedControl') === 'gesture') gestureController.stopCamera();
     state.set('currentScreen', null);
@@ -461,6 +447,8 @@ export const GameScreen = {
     const isCh1to3 = this.chapterId >= 1 && this.chapterId <= 3;
     
     if (shouldPause) {
+      const scene = this.game?.scene.getScene('GameScene');
+      if (scene) scene._heldGesture = null;
       this.pauseMenu.classList.remove('hidden');
       // Trigger entrance animation
       this.pauseMenu.classList.remove('animating-in');
@@ -472,6 +460,7 @@ export const GameScreen = {
       }
       if (isCh1to3) audioManager.pauseMusicWithFade(500);
     } else {
+      gestureController.lastEmittedGesture = 'idle';
       this.pauseMenu.classList.add('hidden');
       this.pauseMenu.classList.remove('animating-in');
       if (this.game) {

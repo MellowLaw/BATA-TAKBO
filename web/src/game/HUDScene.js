@@ -22,6 +22,7 @@ export class HUDScene extends Phaser.Scene {
     // ========== PRACTICE TUTORIAL: Simplified layout ==========
     if (this.isPracticeTutorial) {
       this._createPracticeTutorialLayout(width, height);
+      state.emit('game:scene_created');
       return;
     }
 
@@ -83,37 +84,41 @@ export class HUDScene extends Phaser.Scene {
     const speedOffsetX = waveOffsetX + colStep;
 
     // TIME
-    this.add.text(topBarX + timeOffsetX, topBarY - 12, 'TIME:', {
+    this._topBarLabels = [];
+    this._topBarLabels.push(this.add.text(topBarX + timeOffsetX, topBarY - 12, 'TIME:', {
       fontFamily: 'VCR', fontSize: labelFontSize, color: '#a89b8c'
-    }).setDepth(20);
+    }).setDepth(20));
     this.timerText = this.add.text(topBarX + timeOffsetX, topBarY + 6, '00:00', {
       fontFamily: 'VCR', fontSize: valueFontSize, color: '#f0e6d3'
     }).setDepth(20);
 
     // Score
-    this.add.text(topBarX + scoreOffsetX, topBarY - 12, 'SCORE:', {
+    this._topBarLabels.push(this.add.text(topBarX + scoreOffsetX, topBarY - 12, 'SCORE:', {
       fontFamily: 'VCR', fontSize: labelFontSize, color: '#a89b8c'
-    }).setDepth(20);
+    }).setDepth(20));
     this.scoreText = this.add.text(topBarX + scoreOffsetX, topBarY + 6, '0', {
       fontFamily: 'VCR', fontSize: valueFontSize, color: '#ffd700'
     }).setDepth(20);
 
     // WAVE + COMBO — INF/Endless mode only, in top bar
     if (this.isInfMode) {
-      this.add.text(topBarX + waveOffsetX, topBarY - 12, 'WAVE:', {
+      this._topBarLabels.push(this.add.text(topBarX + waveOffsetX, topBarY - 12, 'WAVE:', {
         fontFamily: 'VCR', fontSize: labelFontSize, color: '#a89b8c'
-      }).setDepth(20);
+      }).setDepth(20));
       this.infWaveText = this.add.text(topBarX + waveOffsetX, topBarY + 6, '0', {
         fontFamily: 'VCR', fontSize: valueFontSize, color: '#00cfff'
       }).setDepth(20);
 
-      this.add.text(topBarX + speedOffsetX, topBarY - 12, 'COMBO:', {
+      this._topBarLabels.push(this.add.text(topBarX + speedOffsetX, topBarY - 12, 'COMBO:', {
         fontFamily: 'VCR', fontSize: labelFontSize, color: '#a89b8c'
-      }).setDepth(20);
+      }).setDepth(20));
       this.infComboText = this.add.text(topBarX + speedOffsetX, topBarY + 6, '1.0x', {
         fontFamily: 'VCR', fontSize: valueFontSize, color: '#ff9900'
       }).setDepth(20);
     }
+
+    // Remember top-bar style so the resize relayout mirrors create() exactly
+    this._topBar = { isSmall, heartScale, heartSpacing, topBarY, labelFontSize, valueFontSize };
 
     // Hearts (top-right of game area, consistent regardless of panel position)
     this.hearts = [];
@@ -123,6 +128,10 @@ export class HUDScene extends Phaser.Scene {
       heart.setScale(heartScale).setOrigin(0.5, 0.5).setDepth(20);
       this.hearts.push(heart);
     }
+
+    // Buff-timer strip (populated via GameScene buff:add/update/remove events)
+    this._buffStripParts = [];
+    this._setupBuffStrip();
 
     // ========== BOSS DISPLAY BOX ==========
     const boxPadX = 24;
@@ -169,18 +178,21 @@ export class HUDScene extends Phaser.Scene {
     const bossBoxH = Math.floor(remainingHeight * bossBoxRatio);
 
     // Border only (background is now the panel image)
-    const bossBoxBorder = this.add.graphics();
-    bossBoxBorder.lineStyle(3, 0x100c04, 1);
-    bossBoxBorder.strokeRect(bossBoxBaseX, bossBoxY, bossBoxW, bossBoxH);
+    this.bossBoxBorder = this.add.graphics();
+    this.bossBoxBorder.lineStyle(3, 0x100c04, 1);
+    this.bossBoxBorder.strokeRect(bossBoxBaseX, bossBoxY, bossBoxW, bossBoxH);
+
+    // Live layout record — the resize relayout reads and updates these
+    this._bossBox = { w: bossBoxW, h: bossBoxH, baseX: bossBoxBaseX, y: bossBoxY };
 
     // Main Title (Giga Saturn) - CENTERED
-    this.add.text(bossBoxBaseX + bossBoxW / 2, bossNameY, bossName, {
+    this.bossNameText = this.add.text(bossBoxBaseX + bossBoxW / 2, bossNameY, bossName, {
       fontFamily: 'GigaSaturn', fontSize: bossNameSize, color: '#ffd700', align: 'center',
       wordWrap: { width: bossBoxW, useAdvancedWrap: true }
     }).setOrigin(0.5, 0);
 
     // Subtitle - CENTERED
-    this.add.text(bossBoxBaseX + bossBoxW / 2, bossTitleY, bossTitle, {
+    this.bossTitleText = this.add.text(bossBoxBaseX + bossBoxW / 2, bossTitleY, bossTitle, {
       fontFamily: 'VCR', fontSize: bossTitleSize, color: '#f0e6d3', align: 'center',
       wordWrap: { width: bossBoxW, useAdvancedWrap: true }
     }).setOrigin(0.5, 0);
@@ -268,9 +280,12 @@ export class HUDScene extends Phaser.Scene {
       if (!this.bossSprite || !this.bossSprite.setScale) return;
       const w = this.bossSprite.width || 122;
       const h = this.bossSprite.height || 110;
-      const fitScale = Math.min((bossBoxW - 10) / w, (bossBoxH - 10) / h);
+      const boxW = this._bossBox ? this._bossBox.w : bossBoxW;
+      const boxH = this._bossBox ? this._bossBox.h : bossBoxH;
+      const fitScale = Math.min((boxW - 10) / w, (boxH - 10) / h);
       this.bossSprite.setScale(fitScale);
     };
+    this._updateBossScale = updateBossScale;
 
     updateBossScale();
 
@@ -308,186 +323,6 @@ export class HUDScene extends Phaser.Scene {
     // Play animation only if it exists and sprite supports it
     if (hasBossTexture && this.anims.exists('anim_boss_idle') && this.bossSprite.play) {
       this.bossSprite.play('anim_boss_idle');
-    }
-
-    // DEBUG ATTACK BUTTONS — admin accounts only (verified via /admin/check)
-    fetch('/admin/check', { credentials: 'include' })
-      .then(r => r.ok ? r.json() : { isAdmin: false })
-      .then(data => { if (data && data.isAdmin) this._buildAdminDebugButtons(); })
-      .catch(() => {});
-
-    // TEMPORARY DEBUG BUTTON FOR CHAPTER 2 SEQUENTIAL ATTACKS
-    const gameSceneRef = this.scene.get('GameScene');
-    if (false && this.chapterId === 2 && gameSceneRef && gameSceneRef._isAdminTest) {
-      const debugBtn = this.add.text(this.scale.width / 2, 20, 'DEBUG: RUN ALL CH2 ATTACKS', {
-        backgroundColor: '#f00',
-        color: '#fff',
-        fontFamily: 'VCR',
-        fontSize: '20px',
-        padding: { x: 10, y: 10 }
-      }).setOrigin(0.5, 0).setDepth(9999).setInteractive();
-
-      debugBtn.on('pointerdown', () => {
-        const gameScene = this.scene.get('GameScene');
-        if (!gameScene || !gameScene.boss || gameScene.boss.hp <= 0) return;
-        const boss = gameScene.boss;
-
-        // Stop standard looping
-        if (boss.attackTimer) boss.attackTimer.remove();
-
-        const attacks = [
-          () => boss.ch2AttackBeeswarm(),
-          () => boss.ch2AttackHibiscus(),
-          () => boss.ch2AttackVines(),
-          () => boss.ch2AttackCarrotRain(),
-          () => boss.ch2AttackExplodingEggs(),
-          () => boss.ch2AttackSnappingFlora(),
-          () => boss.ch2AttackAcidSpitter(),
-          () => boss.ch2AttackGolemQuakeNotes(),
-          () => boss.ch2AttackNoteBurstUltimate(),
-          () => boss.ch2AttackBunnyStampedeUltimate()
-        ];
-
-        const runNext = (idx) => {
-          if (idx >= attacks.length) return;
-          if (boss.hp <= 0 || gameScene.isGameOver) return;
-          // Change text to show current attack
-          debugBtn.setText(`RUNNING CH2 ATTACK ${idx + 1}/${attacks.length}`);
-          const duration = attacks[idx]();
-          this.time.delayedCall(duration + 1500, () => runNext(idx + 1));
-        };
-
-        runNext(0);
-      });
-    }
-    
-    // DEBUG BUTTONS FOR CHAPTER 3 INDIVIDUAL ATTACKS
-    if (false && this.chapterId === 3 && gameSceneRef && gameSceneRef._isAdminTest) {
-      const attackConfigs = [
-        { id: 0, name: '#0 Kataw', color: '#00ccff', bossFn: 'ch3KatawExplosionPattern1' },
-        { id: 1, name: '#1 Fish', color: '#00ccff', bossFn: 'ch3FishKingMultiSpell' },
-        { id: 2, name: '#2 Shark', color: '#00ccff', bossFn: 'ch3SharkLanes' },
-        { id: 3, name: '#3 Bat', color: '#00ccff', bossFn: 'ch3BatDiveBomb' },
-        { id: 4, name: '#4 Siren', color: '#00ccff', bossFn: 'ch3SirensLure' },
-        { id: 5, name: '#5 Storm', color: '#00ccff', bossFn: 'ch3DiamondStormPattern1' },
-        { id: 6, name: '#6 Monster', color: '#ffdd00', bossFn: 'ch3MonsterAmbush' },
-        { id: 7, name: '#7 Prismatic', color: '#ff66cc', bossFn: 'ch3PrismaticBeamStorm' },
-        { id: 8, name: '#8 Spiral', color: '#ff00ff', bossFn: 'ch3AbyssalSpiral' }
-      ];
-
-      const btnWidth = 85;
-      const spacing = 6;
-      const totalWidth = attackConfigs.length * btnWidth + (attackConfigs.length - 1) * spacing;
-      const startX = (this.scale.width - totalWidth) / 2 + btnWidth / 2;
-
-      attackConfigs.forEach((cfg, i) => {
-        const btn = this.add.text(startX + i * (btnWidth + spacing), 10, cfg.name, {
-          backgroundColor: cfg.color,
-          color: '#000',
-          fontFamily: 'VCR',
-          fontSize: '12px',
-          padding: { x: 6, y: 4 }
-        }).setOrigin(0.5, 0).setDepth(9999).setInteractive();
-
-        btn.on('pointerdown', () => {
-          const gameScene = this.scene.get('GameScene');
-          if (!gameScene || !gameScene.boss || gameScene.boss.hp <= 0) return;
-          const boss = gameScene.boss;
-
-          // Stop standard looping
-          if (boss.attackTimer) boss.attackTimer.remove();
-
-          // Run the specific attack
-          if (boss[cfg.bossFn]) {
-            boss[cfg.bossFn]();
-          }
-        });
-      });
-
-      // Control buttons row (below attack buttons)
-      const controlY = 45;
-      const smallBtnWidth = 80;
-
-      // ULTIMATE button (left - red)
-      const ultimateBtn = this.add.text(this.scale.width / 2 - smallBtnWidth * 1.8, controlY, 'ULTIMATE', {
-        backgroundColor: '#ff0000',
-        color: '#fff',
-        fontFamily: 'VCR',
-        fontSize: '10px',
-        padding: { x: 6, y: 4 }
-      }).setOrigin(0.5, 0).setDepth(9999).setInteractive();
-
-      ultimateBtn.on('pointerdown', () => {
-        const gameScene = this.scene.get('GameScene');
-        if (!gameScene || !gameScene.boss || gameScene.boss.hp <= 0) return;
-        const boss = gameScene.boss;
-        if (boss.attackTimer) boss.attackTimer.remove();
-        boss.ch3UltimateRotatingBarrage();
-        ultimateBtn.setText('ULT ACTIVE');
-        setTimeout(() => ultimateBtn.setText('ULTIMATE'), 12000);
-      });
-
-      // STOP ATTACKS button
-      const stopBtn = this.add.text(this.scale.width / 2 - smallBtnWidth * 0.6, controlY, 'STOP ATTACKS', {
-        backgroundColor: '#ff4444',
-        color: '#fff',
-        fontFamily: 'VCR',
-        fontSize: '10px',
-        padding: { x: 6, y: 4 }
-      }).setOrigin(0.5, 0).setDepth(9999).setInteractive();
-
-      stopBtn.on('pointerdown', () => {
-        const gameScene = this.scene.get('GameScene');
-        if (!gameScene || !gameScene.boss) return;
-        const boss = gameScene.boss;
-        if (boss.attackTimer) boss.attackTimer.remove();
-        stopBtn.setText('ATTACKS STOPPED');
-        setTimeout(() => stopBtn.setText('STOP ATTACKS'), 1500);
-      });
-
-      // START NORMAL button
-      const startBtn = this.add.text(this.scale.width / 2 + smallBtnWidth * 0.6, controlY, 'START NORMAL', {
-        backgroundColor: '#44ff44',
-        color: '#000',
-        fontFamily: 'VCR',
-        fontSize: '10px',
-        padding: { x: 6, y: 4 }
-      }).setOrigin(0.5, 0).setDepth(9999).setInteractive();
-
-      startBtn.on('pointerdown', () => {
-        const gameScene = this.scene.get('GameScene');
-        if (!gameScene || !gameScene.boss || gameScene.boss.hp <= 0) return;
-        const boss = gameScene.boss;
-        if (boss.attackTimer) boss.attackTimer.remove();
-        boss.lastAttackId = -1;
-        boss.executeAttack();
-        startBtn.setText('NORMAL ACTIVE');
-        setTimeout(() => startBtn.setText('START NORMAL'), 1500);
-      });
-
-      // LIVES UP button (right)
-      const livesBtn = this.add.text(this.scale.width / 2 + smallBtnWidth * 1.8, controlY, '+1 LIFE', {
-        backgroundColor: '#ff00ff',
-        color: '#fff',
-        fontFamily: 'VCR',
-        fontSize: '10px',
-        padding: { x: 6, y: 4 }
-      }).setOrigin(0.5, 0).setDepth(9999).setInteractive();
-
-      livesBtn.on('pointerdown', () => {
-        const gameScene = this.scene.get('GameScene');
-        if (!gameScene || !gameScene.player) return;
-        const player = gameScene.player;
-        if (player.lives < 5) {
-          player.lives++;
-          gameScene.events.emit('player:livesChanged', player.lives);
-          livesBtn.setText(`LIVES: ${player.lives}`);
-          setTimeout(() => livesBtn.setText('+1 LIFE'), 1000);
-        } else {
-          livesBtn.setText('MAX LIVES');
-          setTimeout(() => livesBtn.setText('+1 LIFE'), 1000);
-        }
-      });
     }
 
     // Boss Frame Overlay
@@ -564,11 +399,8 @@ export class HUDScene extends Phaser.Scene {
 
     if (this.control === 'keyboard') {
       // ── D-PAD (on-screen arrow buttons) ──────────────────────────────────
-      const dpadW = bossBoxW - 8;
-      const dpadH = Math.min(dpadW, availCamH);
-      const dpadX = bossBoxBaseX + 4;
-      const dpadY = camStartY + Math.floor((availCamH - dpadH) / 2);
-      this._buildDpad(dpadX, dpadY, dpadW, dpadH);
+      // Use the full panel, including the boss frame's horizontal margins.
+      this._buildDpad(panelX + 3, camStartY, panelWidth - 6, availCamH);
     } else {
       // ── CAMERA PiP (gesture mode) ────────────────────────────────
       // Background is now the side panel image
@@ -611,6 +443,8 @@ export class HUDScene extends Phaser.Scene {
     // Listen for boss attack events from GameScene
     const gameScene = this.scene.get('GameScene');
     if (gameScene) {
+      if (!this.isInfMode) this.updateBossHp(gameScene.boss.hp, gameScene.boss.maxHp);
+      gameScene.events.on('boss:healed', (current, max) => this.updateBossHp(current, max));
       gameScene.events.on('boss:attack', () => this.playBossAttack());
       gameScene.events.on('boss:damaged', (current, max) => {
         this.updateBossHp(current, max);
@@ -638,117 +472,40 @@ export class HUDScene extends Phaser.Scene {
     this.bloodOverlay.setDisplaySize(width - panelWidth, height);
     this.bloodOverlay.setDepth(5);
     this.bloodOverlay.setAlpha(0); // hidden until needed
+    state.emit('game:scene_created');
 
-    // Keep DOM overlays (d-pad, camera-pip) aligned when the canvas resizes
-    // (window resize, fullscreen toggle, orientation change).
-    this._repositionDomOverlays = (gameSize) => {
-      const w = gameSize ? gameSize.width  : this.scale.width;
-      const h = gameSize ? gameSize.height : this.scale.height;
-      const pw  = Math.max(w < 768 ? 160 : 250, Math.min(450, w * 0.28));
-      const isPanelRight = this.isPanelRight;
-      const panelX = isPanelRight ? w - pw : 0;
-      const gameAreaX = isPanelRight ? 0 : pw;
-      const bbW = pw - 24 * 2;
-      const bbBaseX = isPanelRight ? panelX + 24 : 24;
+  }
 
-      // Mirror the same dynamic layout as create()
-      const bossNamePx  = bbW < 160 ? 14 : bbW < 200 ? 18 : bbW < 250 ? 22 : 28;
-      const bossTitlePx = bbW < 160 ? 9  : bbW < 200 ? 10 : bbW < 250 ? 12 : 14;
-      const bossNameY   = 28 + 35; // 28 is topBarY approx
-      const bossTitleY  = bossNameY + bossNamePx + 8;
-      const hpBarY      = bossTitleY + bossTitlePx + 8 + 8;
-      const bbY         = hpBarY + 28 + 12;
-      const remH        = h - bbY;
-      const bbRatio     = h < 500 ? 0.28 : h < 650 ? 0.32 : 0.38;
-      const bbH         = Math.floor(remH * bbRatio);
+  layoutWideView(extra) {
+    if (this.isPracticeTutorial) {
+      this.cameras.main.scrollX = -extra / 2;
+      this.practiceBg.setScale(Math.max(this.scale.width / this.practiceBg.width,
+        this.scale.height / this.practiceBg.height));
+      this.practiceShade.displayWidth = this.scale.width;
+      return;
+    }
 
-      const camStartY  = bbY + bbH + 8;
-      const availCamH  = h - camStartY - 8;
-      const targetCamH = Math.floor(bbW * 0.75);
-      const camBoxH    = Math.min(targetCamH, availCamH);
-      const camBoxY    = camStartY + Math.floor((availCamH - camBoxH) / 2);
-
-      // Resize panel background
-      if (this.panelBg) {
-        this.panelBg.setPosition(panelX, 0);
-        this.panelBg.setDisplaySize(pw, h);
-      }
-
-      // Resize panel divider
-      if (this.panelDivider) {
-        const panelEdgeX = isPanelRight ? w - pw : pw;
-        this.panelDivider.clear();
-        this.panelDivider.lineStyle(4, 0x201c11, 1);
-        this.panelDivider.beginPath();
-        this.panelDivider.moveTo(panelEdgeX, 0);
-        this.panelDivider.lineTo(panelEdgeX, h);
-        this.panelDivider.strokePath();
-      }
-
-      // Reposition panel position label
-      if (this.panelPositionLabel) {
-        const newLabelX = isPanelRight ? w - 8 : 8;
-        this.panelPositionLabel.setPosition(newLabelX, h - 20);
-        this.panelPositionLabel.setOrigin(isPanelRight ? 1 : 0, 0.5);
-      }
-
-      // Resize blood overlay
-      if (this.bloodOverlay) {
-        this.bloodOverlay.setPosition(gameAreaX, 0);
-        this.bloodOverlay.setDisplaySize(w - pw, h);
-      }
-
-      // Reposition hpBarSprite (centered in endless mode, left-aligned otherwise)
-      const hpBarScaleX = Math.min(3, (bbW - 8) / 64);
-      if (this.hpBarSprite) {
-        const isEndless = this.chapterId === 4 || this.isInfMode;
-        const hpBarX = isEndless
-          ? bbBaseX + bbW / 2 - (64 * hpBarScaleX) / 2  // centered
-          : bbBaseX;  // left-aligned
-        this.hpBarSprite.setPosition(hpBarX, hpBarY + 8);
-        this.hpBarSprite.setScale(hpBarScaleX, 2.2);
-      }
-
-      // Reposition boss HP text directly next to health bar
-      if (this.bossHpText) {
-        const hpTextSize = bbW < 200 ? '11px' : '13px';
-        this.bossHpText.setPosition(bbBaseX + (64 * hpBarScaleX) + 8, hpBarY + 8);
-        this.bossHpText.setFontSize(hpTextSize);
-      }
-
-      if (this.control === 'keyboard') {
-        const dpad = document.getElementById('game-dpad');
-        if (dpad) {
-          const dpadW = bbW - 8;
-          const dpadH = Math.min(dpadW, availCamH);
-          const dpadX = bbBaseX + Math.floor((bbW - dpadW) / 2);
-          const dpadY = camStartY + Math.floor((availCamH - dpadH) / 2);
-          dpad.style.left   = `${dpadX}px`;
-          dpad.style.top    = `${dpadY}px`;
-          dpad.style.width  = `${dpadW}px`;
-          dpad.style.height = `${dpadH}px`;
-        }
-      } else {
-        const pip = document.getElementById('game-camera-pip');
-        if (pip) {
-          pip.style.left   = `${bbBaseX + 2}px`;
-          pip.style.top    = `${camBoxY + 2}px`;
-          pip.style.width  = `${bbW - 4}px`;
-          pip.style.height = `${camBoxH - 4}px`;
-        }
-        const overlay = document.getElementById('cam-eye-overlay');
-        if (overlay && pip) {
-          overlay.style.left   = pip.style.left;
-          overlay.style.top    = pip.style.top;
-          overlay.style.width  = pip.style.width;
-          overlay.style.height = pip.style.height;
-        }
-      }
+    // The panel stays flush with its selected edge. Space the top bar
+    // across the remaining area, preserving the original 16:9 positions.
+    const shift = this.isPanelRight ? extra : 0;
+    this.cameras.main.scrollX = -shift;
+    const move = (item, fraction) => {
+      item.baseX ??= item.x;
+      item.x = item.baseX + Math.round(extra * fraction) - shift;
     };
-    this.scale.on('resize', this._repositionDomOverlays);
-    this.events.once('shutdown', () => {
-      this.scale.off('resize', this._repositionDomOverlays);
+    const values = [this.timerText, this.scoreText, this.infWaveText, this.infComboText];
+    this._topBarLabels.forEach((label, i) => {
+      const fraction = i / this._topBarLabels.length;
+      move(label, fraction);
+      move(values[i], fraction);
     });
+    this.hearts.forEach(heart => move(heart, 1));
+    this.bloodOverlay.x = this.isPanelRight ? -extra : this.panelWidth;
+    this.bloodOverlay.displayWidth = this.scale.width - this.panelWidth;
+    for (const id of ['game-dpad', 'game-camera-pip', 'cam-eye-overlay']) {
+      const element = document.getElementById(id);
+      if (element) element.style.translate = shift + 'px 0';
+    }
   }
 
   _buildDpad(boxX, boxY, boxW, boxH) {
@@ -782,39 +539,71 @@ export class HUDScene extends Phaser.Scene {
       img.draggable = false;
       btn.appendChild(img);
 
-      const fire = () => {
-        const gs = this.scene.get('GameScene');
-        if (gs && !gs.isGameOver) gs.player.move(dir);
-      };
-
-      let holdInitialTimer = null;
-      let holdRepeatTimer = null;
-
-      const stopHold = () => {
-        clearTimeout(holdInitialTimer);
-        clearInterval(holdRepeatTimer);
-        holdInitialTimer = null;
-        holdRepeatTimer = null;
-        img.src = `/assets/ui/dpad/arrow-${dir}.png`;
-      };
-
-      btn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        img.src = `/assets/ui/dpad/arrow-${dir}-pressed.png`;
-        audioManager.play('sfx_dpad_click', { volume: 0.5 });
-        fire();
-        // After initial delay, start repeating
-        holdInitialTimer = setTimeout(() => {
-          holdRepeatTimer = setInterval(() => { fire(); }, 160);
-        }, 300);
-      });
-      btn.addEventListener('pointerup',    stopHold);
-      btn.addEventListener('pointerleave', stopHold);
-
+      // Fetch the pressed state before the first tap.
+      new Image().src = '/assets/ui/dpad/arrow-' + dir + '-pressed.png';
       dpad.appendChild(btn);
     });
 
-    const gameContainer = document.querySelector('.game-screen');
+    let pointer = null, active = null, first, repeat;
+    const game = this.scene.get('GameScene');
+    // A direction change during a step must survive until the tween finishes.
+    let queued = null;
+    const flushTurn = () => {
+      if (queued && !game.player.isMoving) {
+        const direction = queued;
+        queued = null;
+        game.player.move(direction);
+      }
+    };
+    this.events.on('update', flushTurn);
+    const press = btn => {
+      if (active === btn) return;
+      clearTimeout(first);
+      clearInterval(repeat);
+      if (active) {
+        active.classList.remove('dpad-btn--active');
+        active.firstChild.src = '/assets/ui/dpad/arrow-' + active.getAttribute('aria-label') + '.png';
+      }
+      active = btn;
+      queued = null;
+      if (!btn) return;
+      const dir = btn.getAttribute('aria-label');
+      btn.classList.add('dpad-btn--active');
+      btn.firstChild.src = '/assets/ui/dpad/arrow-' + dir + '-pressed.png';
+      const fire = () => game.player.move(dir);
+      audioManager.play('sfx_dpad_click', { volume: 0.5 });
+      if (game.player.isMoving && !game.player.vineInput) queued = dir;
+      else fire();
+      first = setTimeout(() => { fire(); repeat = setInterval(fire, 160); }, 300);
+    };
+    const release = () => {
+      pointer = null;
+      queued = null;
+      press(null);
+    };
+    dpad.addEventListener('pointerdown', e => {
+      if (pointer !== null || e.button !== 0) return;
+      e.preventDefault();
+      pointer = e.pointerId;
+      dpad.setPointerCapture(pointer);
+      press(e.target.closest('.dpad-btn'));
+    });
+    dpad.addEventListener('pointermove', e => {
+      if (pointer !== e.pointerId) return;
+      const btn = document.elementFromPoint(e.clientX, e.clientY)?.closest('.dpad-btn');
+      press(btn && dpad.contains(btn) ? btn : null);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      dpad.addEventListener(type, e => { if (e.pointerId === pointer) release(); });
+    }
+    this.events.once('shutdown', () => {
+      this.events.off('update', flushTurn);
+      release();
+    });
+    this.events.once('destroy', release);
+    this.events.on('pause', release);
+
+    const gameContainer = document.getElementById('game-stage');
     if (gameContainer) gameContainer.appendChild(dpad);
   }
 
@@ -1012,14 +801,105 @@ export class HUDScene extends Phaser.Scene {
   }
 
   update(time, delta) {
-    this.elapsed += delta;
+    this.elapsed = this.scene.get('GameScene')?.runMs ?? this.elapsed;
     const seconds = Math.floor(this.elapsed / 1000);
     const minutes = Math.floor(seconds / 60);
     const displaySecs = seconds % 60;
     if (this.timerText) {
       this.timerText.setText(`${minutes.toString().padStart(2, '0')}:${displaySecs.toString().padStart(2, '0')}`);
     }
+    this._updateBuffStrip();
+  }
 
+  /**
+   * Buff-timer strip: compact "SPD 4 · SHLD ✓" readout under the hearts,
+   * fed by GameScene's buff:add / buff:update / buff:remove scene events.
+   */
+  _setupBuffStrip() {
+    this._buffs = new Map(); // id -> { label, color, endAt|null }
+    const gameScene = this.scene.get('GameScene');
+    if (!gameScene) return;
+    this._onBuffAdd = (b) => {
+      if (!b || !b.id) return;
+      this._buffs.set(b.id, {
+        label: b.label || '?',
+        color: b.color || '#ffffff',
+        // durationMs null/0 = lasts until consumed (no countdown)
+        endAt: b.durationMs ? this.elapsed + b.durationMs : null
+      });
+      this._renderBuffStrip();
+    };
+    this._onBuffUpdate = (b) => {
+      if (this._buffs.has(b?.id)) {
+        this._buffs.get(b.id).label = b.label || this._buffs.get(b.id).label;
+        this._renderBuffStrip();
+      }
+    };
+    this._onBuffRemove = (id) => {
+      this._buffs.delete(id);
+      this._renderBuffStrip();
+    };
+    gameScene.events.on('buff:add', this._onBuffAdd, this);
+    gameScene.events.on('buff:update', this._onBuffUpdate, this);
+    gameScene.events.on('buff:remove', this._onBuffRemove, this);
+    this.events.once('shutdown', () => {
+      gameScene.events.off('buff:add', this._onBuffAdd, this);
+      gameScene.events.off('buff:update', this._onBuffUpdate, this);
+      gameScene.events.off('buff:remove', this._onBuffRemove, this);
+    });
+  }
+
+  _renderBuffStrip() {
+    // One small text object per buff (Phaser core text can't do multi-color
+    // runs in a single object) — laid out left-to-right under the hearts.
+    this._buffStripParts.forEach(t => t.destroy());
+    this._buffStripParts = [];
+
+    const entries = [];
+    for (const b of this._buffs.values()) {
+      const label = b.endAt ? `${b.label} ${Math.max(1, Math.ceil((b.endAt - this.elapsed) / 1000))}` : `${b.label} ✓`;
+      entries.push({ label, color: b.color });
+    }
+    if (entries.length === 0) return;
+
+    const w = this.game.config.width;
+    const pw = Math.max(w < 768 ? 160 : 250, Math.min(450, w * 0.28));
+    const gameAreaX = this.isPanelRight ? 0 : pw;
+    let cursorX = gameAreaX + 40;
+    const y = 58;
+    const fontSize = w < 600 ? '11px' : '13px';
+
+    entries.forEach((e, i) => {
+      if (i > 0) {
+        const sep = this.add.text(cursorX, y, ' · ', {
+          fontFamily: 'VCR', fontSize, color: '#666666'
+        }).setOrigin(0, 0.5).setDepth(20);
+        cursorX += sep.width + 2;
+        sep.setScrollFactor(0);
+        this._buffStripParts.push(sep);
+      }
+      const t = this.add.text(cursorX, y, e.label, {
+        fontFamily: 'VCR', fontSize, color: e.color, stroke: '#000000', strokeThickness: 3
+      }).setOrigin(0, 0.5).setDepth(20);
+      cursorX += t.width + 4;
+      t.setScrollFactor(0);
+      this._buffStripParts.push(t);
+    });
+  }
+
+  _updateBuffStrip() {
+    if (!this._buffs || this._buffs.size === 0) return;
+    // Re-render once per second-ish while any timed buff ticks down
+    let needsRender = false;
+    for (const b of this._buffs.values()) {
+      if (b.endAt) { needsRender = true; break; }
+    }
+    if (needsRender && !this._lastBuffTick) this._lastBuffTick = 0;
+    const nowSec = Math.floor(this.elapsed / 500);
+    if (needsRender && nowSec !== this._lastBuffTick) {
+      this._lastBuffTick = nowSec;
+      this._renderBuffStrip();
+    }
   }
 
   /**
@@ -1033,11 +913,13 @@ export class HUDScene extends Phaser.Scene {
     // ========== FULL SCREEN BACKGROUND ==========
     // Use chapter select background (neutral, no spoilers)
     const bg = this.add.image(width / 2, height / 2, 'left_panel_bg');
+    this.practiceBg = bg;
     bg.setDisplaySize(width, height);
     bg.setDepth(0);
 
     // Dark overlay for better contrast with grid
     const overlay = this.add.rectangle(width / 2, height / 2, width, height, 0x0a0a1a, 0.4);
+    this.practiceShade = overlay;
     overlay.setDepth(1);
 
     // ========== TOP BAR (centered, minimal) ==========
@@ -1062,170 +944,6 @@ export class HUDScene extends Phaser.Scene {
       gameScene.events.on('boss:damaged', (current, max) => {
         if (gameScene.isTutorial || gameScene.isPracticeTutorial) {
           state.emit('tutorial:bossDamaged');
-        }
-      });
-    }
-  }
-
-  _buildAdminDebugButtons() {
-    if (!this.scene || !this.scene.isActive()) return;
-    const gameScene = this.scene.get('GameScene');
-
-    // ── Chapter 1 ──────────────────────────────────────────────────────────
-    if (this.chapterId === 1) {
-      const debugBtn = this.add.text(this.scale.width / 2, 20, 'DEBUG: RUN ALL CH1 ATTACKS', {
-        backgroundColor: '#880000', color: '#fff', fontFamily: 'VCR', fontSize: '16px',
-        padding: { x: 10, y: 8 }
-      }).setOrigin(0.5, 0).setDepth(9999).setInteractive();
-
-      debugBtn.on('pointerdown', () => {
-        if (!gameScene || !gameScene.boss || gameScene.boss.hp <= 0) return;
-        const boss = gameScene.boss;
-        if (boss.attackTimer) boss.attackTimer.remove();
-
-        const attacks = [
-          () => boss.ch1AttackCrimsonSplatter(),
-          () => boss.ch1AttackBleedingEye(),
-          () => boss.ch1AttackBloodVolley(),
-        ];
-
-        const runNext = (idx) => {
-          if (idx >= attacks.length) { debugBtn.setText('DEBUG: RUN ALL CH1 ATTACKS'); return; }
-          if (boss.hp <= 0 || gameScene.isGameOver) return;
-          debugBtn.setText(`RUNNING CH1 ATTACK ${idx + 1}/${attacks.length}`);
-          const duration = attacks[idx]();
-          this.time.delayedCall((duration || 2000) + 1500, () => runNext(idx + 1));
-        };
-        runNext(0);
-      });
-    }
-
-    // ── Chapter 2 ──────────────────────────────────────────────────────────
-    if (this.chapterId === 2) {
-      const debugBtn = this.add.text(this.scale.width / 2, 20, 'DEBUG: RUN ALL CH2 ATTACKS', {
-        backgroundColor: '#f00', color: '#fff', fontFamily: 'VCR', fontSize: '16px',
-        padding: { x: 10, y: 8 }
-      }).setOrigin(0.5, 0).setDepth(9999).setInteractive();
-
-      debugBtn.on('pointerdown', () => {
-        if (!gameScene || !gameScene.boss || gameScene.boss.hp <= 0) return;
-        const boss = gameScene.boss;
-        if (boss.attackTimer) boss.attackTimer.remove();
-
-        const attacks = [
-          () => boss.ch2AttackBeeswarm(),
-          () => boss.ch2AttackHibiscus(),
-          () => boss.ch2AttackVines(),
-          () => boss.ch2AttackCarrotRain(),
-          () => boss.ch2AttackExplodingEggs(),
-          () => boss.ch2AttackSnappingFlora(),
-          () => boss.ch2AttackAcidSpitter(),
-          () => boss.ch2AttackGolemQuakeNotes(),
-          () => boss.ch2AttackNoteBurstUltimate(),
-          () => boss.ch2AttackBunnyStampedeUltimate(),
-        ];
-
-        const runNext = (idx) => {
-          if (idx >= attacks.length) { debugBtn.setText('DEBUG: RUN ALL CH2 ATTACKS'); return; }
-          if (boss.hp <= 0 || gameScene.isGameOver) return;
-          debugBtn.setText(`RUNNING CH2 ATTACK ${idx + 1}/${attacks.length}`);
-          const duration = attacks[idx]();
-          this.time.delayedCall((duration || 2000) + 1500, () => runNext(idx + 1));
-        };
-        runNext(0);
-      });
-    }
-
-    // ── Chapter 3 ──────────────────────────────────────────────────────────
-    if (this.chapterId === 3) {
-      const attackConfigs = [
-        { name: '#0 Kataw',     color: '#00ccff', bossFn: 'ch3KatawExplosionPattern1' },
-        { name: '#1 Fish',      color: '#00ccff', bossFn: 'ch3FishKingMultiSpell' },
-        { name: '#2 Shark',     color: '#00ccff', bossFn: 'ch3SharkLanes' },
-        { name: '#3 Bat',       color: '#00ccff', bossFn: 'ch3BatDiveBomb' },
-        { name: '#4 Siren',     color: '#00ccff', bossFn: 'ch3SirensLure' },
-        { name: '#5 Storm',     color: '#00ccff', bossFn: 'ch3DiamondStormPattern1' },
-        { name: '#6 Monster',   color: '#ffdd00', bossFn: 'ch3MonsterAmbush' },
-        { name: '#7 Prismatic', color: '#ff66cc', bossFn: 'ch3PrismaticBeamStorm' },
-        { name: '#8 Spiral',    color: '#ff00ff', bossFn: 'ch3AbyssalSpiral' },
-      ];
-
-      const btnWidth = 85;
-      const spacing = 6;
-      const totalWidth = attackConfigs.length * btnWidth + (attackConfigs.length - 1) * spacing;
-      const startX = (this.scale.width - totalWidth) / 2 + btnWidth / 2;
-
-      attackConfigs.forEach((cfg, i) => {
-        const btn = this.add.text(startX + i * (btnWidth + spacing), 10, cfg.name, {
-          backgroundColor: cfg.color, color: '#000', fontFamily: 'VCR', fontSize: '12px',
-          padding: { x: 6, y: 4 }
-        }).setOrigin(0.5, 0).setDepth(9999).setInteractive();
-
-        btn.on('pointerdown', () => {
-          if (!gameScene || !gameScene.boss || gameScene.boss.hp <= 0) return;
-          const boss = gameScene.boss;
-          if (boss.attackTimer) boss.attackTimer.remove();
-          if (boss[cfg.bossFn]) boss[cfg.bossFn]();
-        });
-      });
-
-      const controlY = 45;
-      const smallBtnWidth = 80;
-
-      const ultimateBtn = this.add.text(this.scale.width / 2 - smallBtnWidth * 1.8, controlY, 'ULTIMATE', {
-        backgroundColor: '#ff0000', color: '#fff', fontFamily: 'VCR', fontSize: '10px',
-        padding: { x: 6, y: 4 }
-      }).setOrigin(0.5, 0).setDepth(9999).setInteractive();
-      ultimateBtn.on('pointerdown', () => {
-        if (!gameScene || !gameScene.boss || gameScene.boss.hp <= 0) return;
-        const boss = gameScene.boss;
-        if (boss.attackTimer) boss.attackTimer.remove();
-        boss.ch3UltimateRotatingBarrage();
-        ultimateBtn.setText('ULT ACTIVE');
-        setTimeout(() => ultimateBtn.setText('ULTIMATE'), 12000);
-      });
-
-      const stopBtn = this.add.text(this.scale.width / 2 - smallBtnWidth * 0.6, controlY, 'STOP ATTACKS', {
-        backgroundColor: '#ff4444', color: '#fff', fontFamily: 'VCR', fontSize: '10px',
-        padding: { x: 6, y: 4 }
-      }).setOrigin(0.5, 0).setDepth(9999).setInteractive();
-      stopBtn.on('pointerdown', () => {
-        if (!gameScene || !gameScene.boss) return;
-        const boss = gameScene.boss;
-        if (boss.attackTimer) boss.attackTimer.remove();
-        stopBtn.setText('ATTACKS STOPPED');
-        setTimeout(() => stopBtn.setText('STOP ATTACKS'), 1500);
-      });
-
-      const startBtn = this.add.text(this.scale.width / 2 + smallBtnWidth * 0.6, controlY, 'START NORMAL', {
-        backgroundColor: '#44ff44', color: '#000', fontFamily: 'VCR', fontSize: '10px',
-        padding: { x: 6, y: 4 }
-      }).setOrigin(0.5, 0).setDepth(9999).setInteractive();
-      startBtn.on('pointerdown', () => {
-        if (!gameScene || !gameScene.boss || gameScene.boss.hp <= 0) return;
-        const boss = gameScene.boss;
-        if (boss.attackTimer) boss.attackTimer.remove();
-        boss.lastAttackId = -1;
-        boss.executeAttack();
-        startBtn.setText('NORMAL ACTIVE');
-        setTimeout(() => startBtn.setText('START NORMAL'), 1500);
-      });
-
-      const livesBtn = this.add.text(this.scale.width / 2 + smallBtnWidth * 1.8, controlY, '+1 LIFE', {
-        backgroundColor: '#ff00ff', color: '#fff', fontFamily: 'VCR', fontSize: '10px',
-        padding: { x: 6, y: 4 }
-      }).setOrigin(0.5, 0).setDepth(9999).setInteractive();
-      livesBtn.on('pointerdown', () => {
-        if (!gameScene || !gameScene.player) return;
-        const player = gameScene.player;
-        if (player.lives < 5) {
-          player.lives++;
-          gameScene.events.emit('player:livesChanged', player.lives);
-          livesBtn.setText(`LIVES: ${player.lives}`);
-          setTimeout(() => livesBtn.setText('+1 LIFE'), 1000);
-        } else {
-          livesBtn.setText('MAX LIVES');
-          setTimeout(() => livesBtn.setText('+1 LIFE'), 1000);
         }
       });
     }

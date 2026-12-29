@@ -72,13 +72,7 @@ export class Boss {
     this.attackCycleCount = 0;
     this.lastAttackId = -1;
 
-    // Wait for admin token verification before the first attack fires
-    // so _adminTestAttackId is guaranteed to be set beforehand
-    const delay = 3000;
-    Promise.resolve(this.scene._adminCheckReady).then(() => {
-      if (!this.scene || this.scene.isGameOver) return;
-      this.attackTimer = this.scene.time.delayedCall(delay, this.executeAttack, [], this);
-    });
+    this.attackTimer = this.scene.time.delayedCall(3000, this.executeAttack, [], this);
 
     // Phase 4: Time Stop buff listener
     this.scene.events.on('boss:timestop', (isStopped) => {
@@ -136,15 +130,25 @@ export class Boss {
   }
 
   executeAttack() {
+    // Never run waves after the run has ended or the boss is dead — held/
+    // extended scheduler timers (e.g. vine QTE) can otherwise fire during
+    // the kill-cam/results transition and award phantom wave score.
+    if (this.scene.isGameOver) return;
+    if (!this.isInfMode && !this.scene.isTutorial && this.hp <= 0) return;
+
     // Check if time freeze power-up is active - delay attack
     if (this.scene._timeFreezeActive) {
       this.attackTimer = this.scene.time.delayedCall(500, this.executeAttack, [], this);
       return;
     }
 
+    if (this.scene.player.hp <= 0) return;
+    if (this.isInfMode && this.waveCount) this.scene.events.emit('inf:complete', this.waveCount);
     this.waveCount++;
+    // OVERLOAD power-up: +0.25 difficulty while its wave budget is active
+    const overloadActive = (this.scene._overloadWavesLeft || 0) > 0;
     if (this.isInfMode) {
-      this.infSpeedMultiplier = Math.min(1.0 + (this.waveCount * 0.015), 4.0);
+      this.infSpeedMultiplier = Math.min(1.0 + ((this.waveCount - 1) * 0.015), 2.5) + (overloadActive ? 0.25 : 0);
       this.infPerfectWave = true;
       this.scene.events.emit('inf:wave', this.waveCount, this.infSpeedMultiplier);
 
@@ -167,13 +171,18 @@ export class Boss {
 
         if (ultimateDuration > 0) {
           this.attackTimer = this.scene.time.delayedCall(ultimateDuration + 3000, this.executeAttack, [], this);
-          return; // Skip normal attack this wave
+        } else {
+          // Ultimate couldn't start (e.g. a revenge ult is still running).
+          // Reschedule shortly instead of falling through into a normal
+          // attack on top of the running ultimate.
+          this.attackTimer = this.scene.time.delayedCall(3000, this.executeAttack, [], this);
         }
+        return; // Skip normal attack this wave
       }
     } else {
       // Progressive difficulty for regular chapters
       // Scales from 1.0 (wave 1) to 1.5 (wave 20+) - attacks become 50% faster
-      this.difficultyMultiplier = Math.min(1.0 + ((this.waveCount - 1) * 0.025), 1.5);
+      this.difficultyMultiplier = Math.min(1.0 + ((this.waveCount - 1) * 0.025), 1.5) + (overloadActive ? 0.25 : 0);
     }
 
     let currentAttackDuration = 2000; // Baseline fallback
@@ -186,15 +195,13 @@ export class Boss {
       const targets = [];
       this.attackCycleCount++;
 
-      // Loot drops taper at high waves: interval grows with wave count so late game is starved of heals/buffs
-      const bawangInterval = 5 + Math.floor(this.waveCount / 20); // starts every 5, grows to every 10+ by wave 100
-      const chestInterval = 8 + Math.floor(this.waveCount / 15);  // starts every 8, grows to every 14+ by wave 100
-      if (this.attackCycleCount % bawangInterval === 0) {
+      // Every 5th attack cycle, spawn a bawang (lives up) loot
+      if (this.attackCycleCount % 5 === 0) {
         this._spawnBawangLoot();
       }
 
-      // Every Nth attack cycle, spawn a chest (power-up) loot
-      if (this.attackCycleCount % chestInterval === 0) {
+      // Every 8th attack cycle, spawn a chest (power-up) loot
+      if (this.attackCycleCount % 8 === 0) {
         this._spawnChestLoot();
       }
 
@@ -342,7 +349,7 @@ export class Boss {
       const baseBreather = this.isInfMode ? 2000 : 3000;
       // Scale breather: at 1.5x difficulty, breather is 1/1.5 = 0.67 of base (2s -> 1.33s or 3s -> 2s)
       const difficulty = this.isInfMode ? this.infSpeedMultiplier : this.difficultyMultiplier;
-      const scaledBreather = Math.max(500, baseBreather / difficulty); // Min 0.5s breather at very high difficulty
+      const scaledBreather = Math.max(1000, baseBreather / difficulty); // Min 1s breather
       this.attackTimer = this.scene.time.delayedCall(currentAttackDuration + scaledBreather, this.executeAttack, [], this);
     }
   }
@@ -361,7 +368,7 @@ export class Boss {
    * @param {number} minTime - Minimum warning time (default 800ms)
    * @returns {number} Scaled warning time
    */
-  scaleWarningTime(baseTime, minTime = 450) {
+  scaleWarningTime(baseTime, minTime = 800) {
     const difficulty = this.getDifficultyMultiplier();
     // At 1.5x difficulty, warning is 1/1.5 = 67% of base time
     return Math.max(minTime, Math.floor(baseTime / difficulty));
@@ -432,7 +439,7 @@ export class Boss {
 
     // Spawn eye off-screen (top-left or top-right)
     const fromLeft = Math.random() > 0.5;
-    const startX = fromLeft ? -50 : this.scene.scale.width + 50;
+    const startX = fromLeft ? -50 : this.scene.game.config.width + 50;
     const startY = -100;
 
     const dest = this.grid.getPixelPosition(c, r);
@@ -445,9 +452,11 @@ export class Boss {
     eye.play('anim_ch1_eye');
     audioManager.play('ch1_eye_whoosh', { volume: 0.85 });
 
-    // Animate to target over 1.5s warning period (giving the dripping trail time to render continuously)
+    // Animate to target over the scaled warning period so the eye always
+    // lands exactly when the telegraph resolves (hardcoded 1500ms desynced
+    // from the warning at high difficulty, causing untelegraphed hits)
     this.scene.tweens.add({
-      targets: eye, x: dest.x, y: dest.y, duration: 1500, ease: 'Cubic.easeIn',
+      targets: eye, x: dest.x, y: dest.y, duration: Math.max(400, warningTime), ease: 'Cubic.easeIn',
       onComplete: () => {
         eye.destroy();
         // Eye explosion FX
@@ -833,7 +842,10 @@ export class Boss {
       }
     });
 
-    return 6000; // Generous duration to allow full chain to complete
+    // Real chain length: ~2300ms setup + up to 3 rings × (500ms delay + burst
+    // anim) + 1800ms damage-zone lifetime ≈ 9.5s. Returning the true duration
+    // prevents the scheduler from overlapping the next wave with live zones.
+    return 9500;
   }
 
   /** Attack 3: Strangling Vines — Immobilization + Gesture QTE */
@@ -849,8 +861,8 @@ export class Boss {
     const vineTiles = [];
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
-        const c = Phaser.Math.Clamp(pCol + dx, 0, this.grid.cols - 1);
-        const r = Phaser.Math.Clamp(pRow + dy, 0, this.grid.rows - 1);
+        const c = pCol + dx, r = pRow + dy;
+        if (c < 0 || c >= this.grid.cols || r < 0 || r >= this.grid.rows) continue;
         vineTiles.push({ c, r });
         this.grid.telegraph(c, r, 1200);
       }
@@ -893,6 +905,13 @@ export class Boss {
       // Freeze the player
       this.scene.player.isFrozen = true;
       this.scene.player.sprite.setTint(0x44aa44);
+
+      // Hold the wave scheduler for the whole QTE window — otherwise the next
+      // attack would start (~6s) while the player is still frozen (the QTE can
+      // run up to ~11.2s including the telegraph).
+      if (this.attackTimer) this.attackTimer.remove();
+      this.attackTimer = this.scene.time.delayedCall(11500, this.executeAttack, [], this);
+
       const playerPos = this.grid.getPixelPosition(this.scene.player.col, this.scene.player.row);
 
 
@@ -940,23 +959,11 @@ export class Boss {
         }
       };
 
-      // Keyboard handler so arrow keys / D-pad also work
-      const keyMap = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
-      const onKeyDown = (e) => {
-        if (keyMap[e.key]) {
-          e.preventDefault();
-          onGesture(keyMap[e.key]);
-        }
-      };
-      window.addEventListener('keydown', onKeyDown);
-
+      // All input methods route through Player.move. The scene owns the
+      // callback, so quitting mid-challenge leaves no global listeners.
+      this.scene.player.vineInput = onGesture;
       const cleanupQte = (escaped) => {
-        // Unsub gesture + keyboard
-        window.removeEventListener('keydown', onKeyDown);
-        if (this.scene._vineQteUnsub) {
-          this.scene._vineQteUnsub();
-          this.scene._vineQteUnsub = null;
-        }
+        this.scene.player.vineInput = null;
         // Remove arrows
         qteTexts.forEach(t => t.destroy());
         titleTxt.destroy();
@@ -976,15 +983,18 @@ export class Boss {
             fontFamily: 'VCR', fontSize: '20px', color: '#00ff00', stroke: '#000', strokeThickness: 5
           }).setOrigin(0.5).setDepth(600);
           this.scene.tweens.add({ targets: txt, y: txt.y - 40, alpha: 0, duration: 1500, onComplete: () => txt.destroy() });
+          // Escaped early — release the held scheduler after a short beat
+          // instead of waiting out the full QTE window.
+          if (!this.scene.isGameOver) {
+            if (this.attackTimer) this.attackTimer.remove();
+            this.attackTimer = this.scene.time.delayedCall(1000, this.executeAttack, [], this);
+          }
         }
       };
 
-      // Subscribe to gesture events
-      this.scene._vineQteUnsub = state.on('gesture:detected', onGesture);
-
       // 10 second window to escape — deal damage only if they completely failed
       this.scene.time.delayedCall(10000, () => {
-        if (qteIndex < QTE_COUNT && this.scene.player.isFrozen) {
+        if (this.scene.player.vineInput === onGesture) {
           // Failed to escape in time — deal real damage
           this.scene.player.takeDamage();
           cleanupQte(false);
@@ -1222,7 +1232,9 @@ export class Boss {
       });
     });
 
-    return 1600;
+    // Real duration: 1500ms telegraph + 400ms drop + 1800ms lingering damage
+    // zone ≈ 3700ms — the old 1600 let the next wave overlap live zones.
+    return 3700;
   }
 
   /** Attack 6: Snapping Flora — Melee Trap (Persistent, fire-and-forget) */
@@ -1796,33 +1808,32 @@ export class Boss {
     return tiles;
   }
 
-  spawnDamageTile() {
-    // Fairness Rule #3: Spawn relatively close to player (within 2-3 tiles)
-    // Retry up to 10 times to avoid landing on a cell that already has a chest
-    let tC, tR;
-    let attempts = 0;
-    do {
-      tC = Phaser.Math.Clamp(
-        this.scene.player.col + Phaser.Math.Between(-2, 2),
-        0, this.grid.cols - 1
-      );
-      tR = Phaser.Math.Clamp(
-        this.scene.player.row + Phaser.Math.Between(-2, 2),
-        0, this.grid.rows - 1
-      );
-      attempts++;
-    } while (
-      attempts < 10 &&
-      ((tC === this.scene.player.col && tR === this.scene.player.row) ||
-        this.grid.hasChestAt(tC, tR))
-    );
+  _lootCell() {
+    const { player, goldenTile } = this.scene;
+    const grid = this.grid;
+    const options = [];
+    for (let r = 0; r < grid.rows; r++) {
+      for (let c = 0; c < grid.cols; c++) {
+        if ((c === player.col && r === player.row) || (c === goldenTile?.col && r === goldenTile.row)) continue;
+        if (grid.cells[r][c].status !== 'safe' || grid.hasChestAt(c,r) || grid.hasRubyAt(c,r) ||
+            grid.hasDiamondAt(c,r) || grid.hasBawangAt(c,r)) continue;
+        options.push([c,r]);
+      }
+    }
+    const nearby = options.filter(([c,r]) => Math.abs(c-player.col) <= 2 && Math.abs(r-player.row) <= 2);
+    return Phaser.Math.RND.pick(nearby.length ? nearby : options);
+  }
 
+  spawnDamageTile() {
+    const spot = this._lootCell();
+    if (!spot) return;
+    const [tC, tR] = spot;
     this.scene.events.emit('damageTile:spawned', tC, tR);
 
     // Player has 10 seconds to reach the golden tile before it despawns.
+    const tile = this.scene.goldenTile;
     this.scene.time.delayedCall(10000, () => {
-      this.scene.events.emit('damageTile:despawned', tC, tR);
-      this.grid.render();
+      if (this.scene.goldenTile === tile) this.scene.events.emit('damageTile:despawned', tC, tR);
     });
   }
 
@@ -1833,28 +1844,9 @@ export class Boss {
   _spawnBawangLoot() {
     if (this.scene.isGameOver || this.hp <= 0) return;
 
-    // Find a valid spawn spot (near player but not on them)
-    let tC, tR;
-    let attempts = 0;
-    do {
-      tC = Phaser.Math.Clamp(
-        this.scene.player.col + Phaser.Math.Between(-2, 2),
-        0, this.grid.cols - 1
-      );
-      tR = Phaser.Math.Clamp(
-        this.scene.player.row + Phaser.Math.Between(-2, 2),
-        0, this.grid.rows - 1
-      );
-      attempts++;
-    } while (
-      attempts < 10 &&
-      ((tC === this.scene.player.col && tR === this.scene.player.row) ||
-        this.grid.hasChestAt(tC, tR) ||
-        this.grid.hasRubyAt(tC, tR) ||
-        this.grid.hasDiamondAt(tC, tR) ||
-        this.grid.hasBawangAt(tC, tR))
-    );
-
+    const spot = this._lootCell();
+    if (!spot) return;
+    const [tC, tR] = spot;
     // Spawn the bawang
     this.grid.spawnBawang(tC, tR);
   }
@@ -1866,30 +1858,19 @@ export class Boss {
   _spawnChestLoot() {
     if (this.scene.isGameOver || this.hp <= 0) return;
 
-    // Find a valid spawn spot (near player but not on them)
-    let tC, tR;
-    let attempts = 0;
-    do {
-      tC = Phaser.Math.Clamp(
-        this.scene.player.col + Phaser.Math.Between(-2, 2),
-        0, this.grid.cols - 1
-      );
-      tR = Phaser.Math.Clamp(
-        this.scene.player.row + Phaser.Math.Between(-2, 2),
-        0, this.grid.rows - 1
-      );
-      attempts++;
-    } while (
-      attempts < 10 &&
-      ((tC === this.scene.player.col && tR === this.scene.player.row) ||
-        this.grid.hasChestAt(tC, tR) ||
-        this.grid.hasRubyAt(tC, tR) ||
-        this.grid.hasDiamondAt(tC, tR) ||
-        this.grid.hasBawangAt(tC, tR))
-    );
+    const spot = this._lootCell();
+    if (!spot) return;
+    const [tC, tR] = spot;
+    // Roll the chest's reward tier (visible via the chest's glow color):
+    // 52% common · 25% rare · 15% legendary · 8% CURSED (heals boss)
+    const roll = Math.random();
+    let rarity = 0;
+    if (roll < 0.08) rarity = this.isInfMode ? 0 : 8;
+    else if (roll < 0.23) rarity = 2;
+    else if (roll < 0.48) rarity = 1;
 
     // Spawn the chest
-    this.grid.spawnChest(tC, tR);
+    this.grid.spawnChest(tC, tR, rarity);
   }
 
   takeDamage() {
@@ -1932,7 +1913,7 @@ export class Boss {
   heal(amount = 1) {
     if (this.hp <= 0) return; // Don't heal if dead
     this.hp = Math.min(this.maxHp, this.hp + amount);
-    this.scene.events.emit('boss:damaged', this.hp, this.maxHp);
+    this.scene.events.emit('boss:healed', this.hp, this.maxHp);
   }
 
   die() {
@@ -3418,79 +3399,7 @@ R8: . . . . Y . . . .
       });
       
       // RESTRICT movement: player can ONLY walk on bottom row during attack
-      const originalMove = this.scene.player.move.bind(this.scene.player);
-      this.scene.player.move = function(direction) {
-        // Siren's Lure: reverse controls
-        let actDir = direction;
-        if (this.isCharmed) {
-            if (direction === 'up') actDir = 'down';
-            else if (direction === 'down') actDir = 'up';
-            else if (direction === 'left') actDir = 'right';
-            else if (direction === 'right') actDir = 'left';
-        }
-        
-        // Only allow left/right movement on bottom row
-        if (actDir === 'up' || actDir === 'down') {
-          // Block vertical movement - flash red to indicate blocked
-          this.scene.cameras.main.flash(100, 255, 0, 0, 0.3);
-          return;
-        }
-        
-        let dCol = 0, dRow = 0;
-        if (actDir === 'left') dCol = -1;
-        else if (actDir === 'right') dCol = 1;
-        else return;
-        
-        const dist = this.hasDash ? 3 : 1;
-        let targetCol = this.col + (dCol * dist);
-        
-        // Clamp to grid bounds
-        if (targetCol < 0) targetCol = 0;
-        if (targetCol >= this.grid.cols) targetCol = this.grid.cols - 1;
-        
-        // Must stay on bottom row
-        let targetRow = bottomRow;
-        
-        if (this.isMoving || this.isFrozen || this.isPetrified) return;
-        if (targetCol < 0 || targetCol >= this.grid.cols) return;
-        
-        // Check Chapter 2 Obstacles
-        if (this.grid.cells[targetRow][targetCol].status === 'locked') return;
-        
-        // Track history
-        this.history.push({ col: this.col, row: this.row });
-        if (this.history.length > 10) this.history.shift();
-        
-        this.isMoving = true;
-        this.facing = actDir;
-        this.col = targetCol;
-        this.row = targetRow;
-        
-        const targetPos = this.grid.getPixelPosition(this.col, this.row);
-        
-        // Play directional dash animation
-        this.sprite.play(`dash_${direction}`);
-        
-        let duration = this.isSpeedBoosted ? 75 : 150;
-        if (this.hasDash) duration = 200;
-        
-        if (this.hasDash) {
-            this.hasDash = false;
-        }
-        
-        this.scene.tweens.add({
-          targets: this.sprite,
-          x: targetPos.x,
-          y: targetPos.y,
-          duration: duration,
-          ease: 'Power2',
-          onComplete: () => {
-            this.isMoving = false;
-            this.sprite.play(`idle_${this.facing}`);
-            this.scene.events.emit('player:moved', this.col, this.row);
-          }
-        });
-      };
+      this.scene.player.horizontalOnly = true;
 
       // 5 waves of beams (easier difficulty)
       let wave = 0;
@@ -3705,8 +3614,7 @@ R8: . . . . Y . . . .
       this.scene.time.delayedCall(13000, () => {
         if (this.scene.player) {
           this.scene.player.isCharmed = false;
-          // Restore original move function
-          this.scene.player.move = originalMove;
+          this.scene.player.horizontalOnly = false;
         }
         
         // Stop siren walking

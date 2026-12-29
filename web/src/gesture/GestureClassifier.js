@@ -1,9 +1,10 @@
-/**
- * GestureClassifier
- * Wraps TF.js and KNN Classifier to classify the normalized landmarks.
- * Persists the KNN state to IndexedDB.
- */
-const { tf, knnClassifier } = window;
+// Cosine KNN on unit vectors, compatible with the original TF.js dataset.
+const DIM = 63;
+function unit(features) {
+  if (features?.length !== DIM || !features.every(Number.isFinite)) return null;
+  const norm = Math.hypot(...features);
+  return norm ? Float32Array.from(features, v => v / norm) : null;
+}
 
 // Basic IndexedDB Promisified wrapper for model persistence
 const DB_NAME = 'BataTakboGestureDB';
@@ -25,10 +26,11 @@ async function saveToIDB(data) {
   const db = await getDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
+    db.close();
     const store = tx.objectStore(STORE_NAME);
-    const request = store.put(data, MODEL_KEY);
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error);
+    store.put(data, MODEL_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
   });
 }
 
@@ -36,6 +38,7 @@ async function loadFromIDB() {
   const db = await getDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readonly');
+    db.close();
     const store = tx.objectStore(STORE_NAME);
     const request = store.get(MODEL_KEY);
     request.onsuccess = () => resolve(request.result);
@@ -47,216 +50,129 @@ async function clearIDB() {
   const db = await getDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
+    db.close();
     const store = tx.objectStore(STORE_NAME);
-    const request = store.clear();
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error);
+    store.clear();
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
   });
 }
 
 export class GestureClassifier {
-  constructor() {
-    this.classifier = knnClassifier.create();
-    this.isLoaded = false;
-    this.labels = ['up', 'down', 'left', 'right', 'idle'];
-    this.K_VALUE = 4;
-    this._cachedTotal = 0;   // cached total sample count — avoids reading dataset every frame
-    this._countDirty = true; // flag to recompute on next predict
-  }
+  samples = new Map();
+  isLoaded = false;
+  labels = ['up', 'down', 'left', 'right', 'idle'];
+  K_VALUE = 4;
 
   async initialize() {
-    // Force TF.js backend initialization (WebGL preferred)
-    await tf.ready();
     await this.loadModel();
   }
 
-  /**
-   * Add a normalized landmark snapshot as a training example.
-   * @param {Array} features - The 63D normalized vector
-   * @param {string} label - One of the labels (up/down/left/right)
-   */
   addExample(features, label) {
-    if (!features || features.length === 0) return;
-    tf.tidy(() => {
-      const tensor = tf.tensor(features);
-      this.classifier.addExample(tensor, label);
-    });
-    this._countDirty = true; // invalidate cache
+    const vector = unit(features);
+    if (!vector || !this.labels.includes(label)) return;
+    if (!this.samples.has(label)) this.samples.set(label, []);
+    this.samples.get(label).push(vector);
   }
 
-  /**
-   * Get total number of samples per class
-   */
   getClassExampleCount() {
-    try {
-      const state = this.classifier.getClassifierDataset();
-      const counts = {};
-      for (let label of Object.keys(state)) {
-        counts[label] = state[label].shape[0]; // Number of samples for this class
-      }
-      return counts;
-    } catch(e) {
-      return {};
-    }
+    return Object.fromEntries(Array.from(this.samples, ([label, rows]) => [label, rows.length]));
   }
 
-  /**
-   * Predict the current gesture
-   * @param {Array} features - The 63D normalized vector
-   * @returns {Object} result - { label: string, confidence: number }
-   */
   async predict(features) {
-    if (this.classifier.getNumClasses() === 0 || !features || features.length === 0) {
-      return { label: 'idle', confidence: 1.0 };
-    }
-
-    try {
-      // Recompute total only when samples changed (addExample/reset), not every frame
-      if (this._countDirty) {
-        const counts = this.getClassExampleCount();
-        this._cachedTotal = Object.values(counts).reduce((a, b) => a + b, 0);
-        this._countDirty = false;
+    const input = unit(features);
+    const nearest = [];
+    if (input) for (const [label, rows] of this.samples) {
+      for (const row of rows) {
+        let score = 0;
+        for (let i = 0; i < DIM; i++) score += input[i] * row[i];
+        if (nearest.length === this.K_VALUE && score <= nearest.at(-1).score) continue;
+        nearest.push({ score, label });
+        nearest.sort((a, b) => b.score - a.score);
+        if (nearest.length > this.K_VALUE) nearest.pop();
       }
-      if (this._cachedTotal === 0) return { label: 'idle', confidence: 1.0 };
-
-      let k = Math.min(this.K_VALUE, this._cachedTotal);
-
-      // Need tf.tidy to automatically clean up memory, but classifier async makes it tricky.
-      const tensor = tf.tensor(features);
-      const res = await this.classifier.predictClass(tensor, k);
-      tensor.dispose();
-
-      let label = res.label;
-      let conf = res.confidences[label] || 0;
-      
-      // If none of our core classes match or confidence is very low, revert to idle.
-      // E.g., if there's an 'idle' class recorded, it might return that.
-      
-      return {
-        label: label,
-        confidence: conf
-      };
-    } catch(e) {
-      return { label: 'idle', confidence: 1.0 };
     }
+    if (!nearest.length) return { label: 'idle', confidence: 1 };
+    const votes = {};
+    for (const { label } of nearest) votes[label] = (votes[label] || 0) + 1;
+    const count = Math.max(...Object.values(votes));
+    const winners = Object.keys(votes).filter(label => votes[label] === count);
+    return { label: winners.length === 1 ? winners[0] : 'idle', confidence: count / nearest.length };
   }
 
-  /**
-   * Compress and save the KNN state to IndexedDB.
-   */
-  async saveModel() {
-    let dataset = this.classifier.getClassifierDataset();
-    let datasetObj = {};
+  _dataset() {
+    const dataset = {};
+    for (const [label, rows] of this.samples) {
+      dataset[label] = { shape: [rows.length, DIM], data: rows.flatMap(row => Array.from(row)) };
+    }
+    return dataset;
+  }
 
-    Object.keys(dataset).forEach((key) => {
-      let data = dataset[key].dataSync();
-      datasetObj[key] = {
-        data: Array.from(data),
-        shape: dataset[key].shape
-      };
-    });
-
-    // Only count as trained if dataset has actual samples
-    const totalSamples = Object.values(datasetObj).reduce((sum, v) => {
-      try { return sum + (v.shape ? v.shape[0] : 0); } catch { return sum; }
-    }, 0);
-    if (totalSamples === 0) return false;
-
-    const outputStr = JSON.stringify(datasetObj);
-    await saveToIDB(outputStr);
+  _restore(dataset) {
+    const restored = new Map();
+    for (const [label, { data, shape }] of Object.entries(dataset)) {
+      if (!this.labels.includes(label) || !Array.isArray(data) || !data.length ||
+          shape?.length !== 2 || shape[1] !== DIM || shape[0] * DIM !== data.length) {
+        throw new Error('Invalid gesture dataset');
+      }
+      const rows = [];
+      for (let i = 0; i < data.length; i += DIM) {
+        const row = unit(data.slice(i, i + DIM));
+        if (!row) throw new Error('Invalid gesture sample');
+        rows.push(row);
+      }
+      restored.set(label, rows);
+    }
+    if (!restored.size) throw new Error('Empty gesture dataset');
+    this.samples = restored;
     this.isLoaded = true;
   }
 
-  /**
-   * Load and restore the KNN state from IndexedDB.
-   */
+  async saveModel() {
+    if (!this.samples.size) return false;
+    await saveToIDB(JSON.stringify(this._dataset()));
+    this.isLoaded = true;
+    return true;
+  }
+
   async loadModel() {
     try {
-      const savedStr = await loadFromIDB();
-      if (!savedStr) return false;
-
-      const datasetObj = JSON.parse(savedStr);
-
-      // Only restore if the saved dataset has at least some samples
-      const totalSamples = Object.values(datasetObj).reduce((sum, v) => {
-        try { return sum + (v.shape ? v.shape[0] : 0); } catch { return sum; }
-      }, 0);
-      if (totalSamples === 0) return false;
-
-      let tensorObj = {};
-      Object.keys(datasetObj).forEach((key) => {
-        tensorObj[key] = tf.tensor(datasetObj[key].data, datasetObj[key].shape);
-      });
-
-      this.classifier.setClassifierDataset(tensorObj);
-      this.isLoaded = true;
+      const saved = await loadFromIDB();
+      if (!saved) return false;
+      this._restore(JSON.parse(saved));
       return true;
-    } catch(e) {
-      console.warn("No previously saved model loaded.");
+    } catch (error) {
+      console.warn('Gesture model could not be restored', error);
       return false;
     }
   }
 
-  /**
-   * Clear samples for a single class label only, then persist.
-   * @param {string} label - e.g. 'up', 'down', 'left', 'right', 'idle'
-   */
   async resetClass(label) {
-    try {
-      const dataset = this.classifier.getClassifierDataset();
-      if (dataset[label]) {
-        this.classifier.clearClass(label);
-        this._cachedTotal = 0;
-        this._countDirty = true;
-        await this.saveModel();
-      }
-    } catch (e) {
-      console.warn('[GestureClassifier] resetClass failed:', e);
-    }
+    if (!this.samples.delete(label)) return;
+    if (this.samples.size) await this.saveModel();
+    else await this.resetModel();
   }
 
-  /**
-   * Clear KNN engine and IndexedDB cache.
-   */
   async resetModel() {
-    this.classifier.clearAllClasses();
-    await clearIDB();
+    this.samples.clear();
     this.isLoaded = false;
-    this._cachedTotal = 0;
-    this._countDirty = true;
+    await clearIDB();
   }
 
-  /**
-   * Export all KNN training data as a plain object
-   */
   exportData() {
-    try {
-      const dataset = this.classifier.getClassifierDataset();
-      const data = {};
-      for (const [label, tensor] of Object.entries(dataset)) {
-        // Round floats to 4 decimal places to drastically compress JSON payload size
-        const rawArray = Array.from(tensor.dataSync());
-        data[label] = rawArray.map(v => Math.round(v * 10000) / 10000);
-        data[label + '_shape'] = tensor.shape;
-      }
-      return data;
-    } catch (e) {
-      return null; // Return null if dataset is empty/uninitialized
+    const result = {};
+    for (const [label, { shape, data }] of Object.entries(this._dataset())) {
+      result[label] = data.map(v => Math.round(v * 10000) / 10000);
+      result[label + '_shape'] = shape;
     }
+    return result;
   }
 
-  /**
-   * Import KNN training data from a plain object
-   */
   importData(data) {
-    this.classifier.clearAllClasses();
-    const tensors = {};
-    for (const key of Object.keys(data)) {
-      if (key.endsWith('_shape')) continue;
-      const shape = data[key + '_shape'];
-      tensors[key] = tf.tensor(data[key], shape);
+    const dataset = {};
+    for (const label of this.labels) {
+      if (Object.hasOwn(data, label)) dataset[label] = { data: data[label], shape: data[label + '_shape'] };
     }
-    this.classifier.setClassifierDataset(tensors);
-    this.isLoaded = true;
+    this._restore(dataset);
   }
 }

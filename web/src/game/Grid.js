@@ -1,6 +1,12 @@
 import * as Phaser from 'phaser';
 import { audioManager } from './AudioManager.js';
 
+function playLootSfx(key, opts) {
+  // GameScene never assigns scene.audioManager, so the old guards silently
+  // muted every loot sound — play via the module singleton instead.
+  try { audioManager.play(key, opts); } catch (e) { /* sound not loaded */ }
+}
+
 export class Grid {
   /**
    * @param {Phaser.Scene} scene
@@ -101,12 +107,12 @@ export class Grid {
 
   drawBackground() {
     // Add full panel background
-    const panelImg = this.scene.add.image(this.panelRect.x + this.panelRect.w / 2, this.panelRect.y + this.panelRect.h / 2, 'grid_panel_bg');
-    panelImg.displayHeight = this.panelRect.h;
-    panelImg.scaleX = panelImg.scaleY;
+    this.panelImg = this.scene.add.image(this.panelRect.x + this.panelRect.w / 2, this.panelRect.y + this.panelRect.h / 2, 'grid_panel_bg');
+    this.panelImg.displayHeight = this.panelRect.h;
+    this.panelImg.scaleX = this.panelImg.scaleY;
 
     this.bgGraphics = this.scene.add.graphics();
-    
+
     // Add grid background image spanning the identical gameplay space
     const gridW = this.tileSize * this.cols;
     const gridH = this.tileSize * this.rows;
@@ -116,6 +122,106 @@ export class Grid {
     this.graphics = this.scene.add.graphics();
 
     this.render();
+  }
+
+  /**
+   * Recalculate the grid for the current canvas size and redraw everything.
+   * Preserves cell statuses (mud/locked) and repositions active loot sprites.
+   */
+  relayout() {
+    // Snapshot statuses (and their colors) before render() resets them
+    const statusSnapshot = {};
+    for (let r = 0; r < this.rows; r++) {
+      if (!this.cells[r]) continue;
+      for (let c = 0; c < this.cols; c++) {
+        const cell = this.cells[r][c];
+        if (cell && cell.status !== 'safe') {
+          statusSnapshot[`${c}_${r}`] = { status: cell.status, color: cell.color ?? 0x000000 };
+        }
+      }
+    }
+
+    // Destroy old background objects and rebuild at new dimensions
+    if (this.panelImg) this.panelImg.destroy();
+    if (this.bgImage) this.bgImage.destroy();
+    if (this.bgGraphics) this.bgGraphics.destroy();
+    if (this.graphics) this.graphics.destroy();
+    this.calculateGrid();
+    this.drawBackground();
+
+    // Restore hazard statuses with their original colors
+    for (const [key, snap] of Object.entries(statusSnapshot)) {
+      const [c, r] = key.split('_').map(Number);
+      if (this.cells[r] && this.cells[r][c]) {
+        this.cells[r][c].status = snap.status;
+        this.cells[r][c].color = snap.color;
+        this.highlightTile(c, r, snap.color, 0.4);
+      }
+    }
+
+    this._repositionLoot();
+  }
+
+  /**
+   * Move any active loot sprites to their (possibly moved) tile positions
+   * and restart their float tweens relative to the new position.
+   */
+  _repositionLoot() {
+    const repositionEntry = (entry, col, row, { shadowDy, floatAmp, floatDur }) => {
+      const pos = this.getPixelPosition(col, row);
+      if (entry.floatTween) { entry.floatTween.stop(); entry.floatTween.remove(); }
+      if (entry.shadowTween) { entry.shadowTween.stop(); entry.shadowTween.remove(); }
+      entry.sprite.setPosition(pos.x, pos.y);
+      entry.shadow.setPosition(pos.x, pos.y + shadowDy);
+      entry.floatTween = this.scene.tweens.add({
+        targets: entry.sprite,
+        y: pos.y - floatAmp,
+        duration: floatDur,
+        ease: 'Sine.easeInOut',
+        yoyo: true,
+        repeat: -1
+      });
+      entry.shadow.setAlpha(0.2);
+    };
+
+    const fromKey = (key) => key.split('_').map(Number);
+    if (this.rubies) {
+      for (const [key, entry] of Object.entries(this.rubies)) {
+        const [c, r] = fromKey(key);
+        repositionEntry(entry, c, r, { shadowDy: 16, floatAmp: 15, floatDur: 800 });
+      }
+    }
+    if (this.diamonds) {
+      for (const [key, entry] of Object.entries(this.diamonds)) {
+        const [c, r] = fromKey(key);
+        repositionEntry(entry, c, r, { shadowDy: 16, floatAmp: 15, floatDur: 800 });
+      }
+    }
+    if (this.bawangs) {
+      for (const [key, entry] of Object.entries(this.bawangs)) {
+        repositionEntry(entry, entry.col, entry.row, { shadowDy: 16, floatAmp: 12, floatDur: 700 });
+      }
+    }
+    if (this.chests) {
+      for (const [key, entry] of Object.entries(this.chests)) {
+        const chestScale = this.tileSize / 32;
+        entry.sprite.setScale(chestScale);
+        if (entry.glow) {
+          const gpos = this.getPixelPosition(entry.col, entry.row);
+          entry.glow.setPosition(gpos.x, gpos.y + this.tileSize * 0.15);
+          entry.glow.setSize(this.tileSize * 1.05, this.tileSize * 0.85);
+        }
+        repositionEntry(entry, entry.col, entry.row, { shadowDy: this.tileSize * 0.3, floatAmp: 10, floatDur: 800 });
+        // Shadow geometry was built at the old tileSize — rescale by the ratio
+        if (entry._shadowTile === undefined) {
+          entry._shadowTile = this.tileSize;
+        } else {
+          const ratio = this.tileSize / entry._shadowTile;
+          entry.shadow.setScale(ratio, ratio);
+          entry._shadowTile = this.tileSize;
+        }
+      }
+    }
   }
 
   render() {
@@ -197,9 +303,14 @@ export class Grid {
     if (col >= 0 && col < this.cols && row >= 0 && row < this.rows) {
       this.cells[row][col].status = status;
       if (status !== 'safe') {
+        this.cells[row][col].color = colorHex; // remembered so relayout() can restore it
         this.highlightTile(col, row, colorHex, 0.4);
       } else {
-        this.render(); // Clear overlay
+        delete this.cells[row][col].color;
+        this.graphics.clear();
+        this.cells.forEach((line, r) => line.forEach((cell, c) => {
+          if (cell.status !== 'safe') this.highlightTile(c, r, cell.color, 0.4);
+        }));
       }
     }
   }
@@ -391,9 +502,7 @@ export class Grid {
      const pos = this.getPixelPosition(col, row);
 
      // Play spawn sound effect
-     if (this.scene && this.scene.audioManager) {
-       this.scene.audioManager.play('bawang_spawn', { volume: 0.8 });
-     }
+     playLootSfx('bawang_spawn', { volume: 0.8 });
 
      // Spawn effect animation (bawang_effects spritesheet)
      const effect = this.scene.add.sprite(pos.x, pos.y, 'bawang_effects')
@@ -470,10 +579,8 @@ export class Grid {
           if (data.shadowTween) data.shadowTween.stop();
           data.shadow.destroy();
           
-          // Play pickup sound effect
-          if (this.scene && this.scene.audioManager) {
-            this.scene.audioManager.play('bawang_pickup', { volume: 0.9 });
-          }
+         // Play pickup sound effect
+         playLootSfx('bawang_pickup', { volume: 0.9 });
 
           // Flash and scale up effect when picked up
           data.sprite.scene.tweens.add({
@@ -492,7 +599,7 @@ export class Grid {
    * Chest Loot (Power-ups) Logistics
    * 5 different chest images: chest1_loot through chest5_loot
    */
-  spawnChest(col, row) {
+  spawnChest(col, row, rarity = 0) {
      if (!this.chests) this.chests = {};
      const key = `${col}_${row}`;
      if (this.chests[key] || this.hasBawangAt(col, row) || this.hasRubyAt(col, row) || this.hasDiamondAt(col, row)) return;
@@ -500,9 +607,7 @@ export class Grid {
      const pos = this.getPixelPosition(col, row);
 
      // Play spawn sound effect
-     if (this.scene && this.scene.audioManager) {
-       this.scene.audioManager.play('chest_spawn', { volume: 0.8 });
-     }
+     playLootSfx('chest_spawn', { volume: 0.8 });
 
      // Chest sprites are 32x32, scale to match grid tile size
      const chestScale = this.tileSize / 32;
@@ -515,13 +620,30 @@ export class Grid {
      effect.play('anim_chest_effects');
      effect.once('animationcomplete', () => effect.destroy());
 
-     // Pick a random chest from 1-5
+     // Pick a random chest from 1-5 (visual variant only — rarity drives rewards)
      const chestNum = Phaser.Math.Between(1, 5);
      const chestKey = `chest${chestNum}_loot`;
 
      const chestSpr = this.scene.add.sprite(pos.x, pos.y, chestKey)
        .setScale(0)
        .setDepth(20);
+
+     // Visible tier glow so the player can weigh risk before stepping on it:
+     // grey = common · blue = rare · gold = legendary · dark-red = CURSED
+     const RARITY_COLORS = { 0: 0xaaaaaa, 1: 0x44aaff, 2: 0xffdd00, 8: 0xff2222 };
+     const glowColor = RARITY_COLORS[rarity] ?? RARITY_COLORS[0];
+     const glow = this.scene.add.ellipse(
+       pos.x, pos.y + this.tileSize * 0.15,
+       this.tileSize * 1.05, this.tileSize * 0.85,
+       glowColor, 0.3
+     ).setDepth(18);
+     this.scene.tweens.add({
+       targets: glow,
+       alpha: rarity === 8 ? 0.55 : 0.12, // cursed chests flicker harder
+       duration: rarity === 2 ? 350 : 550,
+       yoyo: true,
+       repeat: -1
+     });
 
      const shadow = this.scene.add.ellipse(pos.x, pos.y + this.tileSize * 0.3, this.tileSize * 0.6, this.tileSize * 0.25, 0x000000).setDepth(19).setAlpha(0);
 
@@ -554,7 +676,7 @@ export class Grid {
      });
      this.scene.tweens.add({ targets: shadow, alpha: 0.35, duration: 300 });
 
-     this.chests[key] = { sprite: chestSpr, shadow: shadow, col: col, row: row, chestType: chestNum };
+      this.chests[key] = { sprite: chestSpr, shadow: shadow, glow: glow, col: col, row: row, chestType: chestNum, rarity: rarity };
 
      // Animate through the 4 rows of the chest spritesheet (idle/glow animation)
      // Assuming 4 rows x N columns, we'll cycle through frames 0-3 (first frame of each row)
@@ -571,22 +693,23 @@ export class Grid {
      });
      this.chests[key].frameAnim = frameAnim;
 
-     // Despawn after 4 seconds (disappear if not picked up)
-     this.scene.time.delayedCall(4000, () => {
-         if (this.chests && this.chests[key]) {
-             const data = this.chests[key];
-             delete this.chests[key];
-             if (data.floatTween) data.floatTween.stop();
-             if (data.shadowTween) data.shadowTween.stop();
-             if (data.frameAnim) data.frameAnim.remove();
-             data.sprite.scene.tweens.add({
-                 targets: [data.sprite, data.shadow],
-                 alpha: 0, scale: 0, duration: 300,
-                 onComplete: () => { data.sprite.destroy(); data.shadow.destroy(); }
-             });
-         }
-     });
-  }
+      // Despawn after 4 seconds (disappear if not picked up)
+      this.scene.time.delayedCall(4000, () => {
+          if (this.chests && this.chests[key]) {
+              const data = this.chests[key];
+              delete this.chests[key];
+              if (data.floatTween) data.floatTween.stop();
+              if (data.shadowTween) data.shadowTween.stop();
+              if (data.frameAnim) data.frameAnim.remove();
+              if (data.glow) data.glow.destroy();
+              data.sprite.scene.tweens.add({
+                  targets: [data.sprite, data.shadow],
+                  alpha: 0, scale: 0, duration: 300,
+                  onComplete: () => { data.sprite.destroy(); data.shadow.destroy(); }
+              });
+          }
+      });
+   }
 
   hasChestAt(col, row) {
       if (!this.chests) return false;
@@ -601,24 +724,25 @@ export class Grid {
           if (data.floatTween) data.floatTween.stop();
           if (data.shadowTween) data.shadowTween.stop();
           if (data.frameAnim) data.frameAnim.remove();
-          data.shadow.destroy();
+          if (data.glow) data.glow.destroy();
 
           // Play pickup sound effect
-          if (this.scene && this.scene.audioManager) {
-            this.scene.audioManager.play('chest_pickup', { volume: 0.9 });
-          }
+          playLootSfx('chest_pickup', { volume: 0.9 });
 
           // Flash and scale up effect when picked up
           data.sprite.scene.tweens.add({
-              targets: data.sprite,
+              targets: [data.sprite, data.shadow],
               alpha: 0,
               scale: 2,
               duration: 200,
-              onComplete: () => data.sprite.destroy()
+              onComplete: () => { data.sprite.destroy(); data.shadow.destroy(); }
           });
-          return true;
+          // Return the chest's rarity tier — GameScene's reward pool depends
+          // on this being a NUMBER (it was a boolean, forcing every chest
+          // into the rare pool).
+          return data.rarity ?? 0;
       }
-      return false;
+      return null;
   }
 
   /**
@@ -626,6 +750,11 @@ export class Grid {
    * Uses a separate graphics object so it doesn't pollute the base grid.
    */
   telegraph(col, row, durationMs = 1500) {
+    // Reject out-of-bounds tiles — some attack paths (e.g. Cthulhu's ±12-tile
+    // sweeps) generate coordinates beyond the board and would paint red
+    // rectangles floating in the void.
+    if (col < 0 || col >= this.cols || row < 0 || row >= this.rows) return;
+
     const x = this.offsetX + col * this.tileSize;
     const y = this.offsetY + row * this.tileSize;
     const cx = x + this.tileSize / 2;
@@ -648,6 +777,15 @@ export class Grid {
     const tempTile = this.scene.add.image(cx, cy, 'red_tile');
     tempTile.setDisplaySize(this.tileSize, this.tileSize);
     tempTile.setDepth(5);
+    // Graze detection: when the telegraph resolves, a player standing in an
+    // orthogonally-adjacent tile just dodged danger by one tile — emit for
+    // the endless-mode graze bonus (GameScene caps and scores it).
+    this.scene.time.delayedCall(durationMs, () => {
+      if (!this.scene || !this.scene.player || this.scene.isGameOver) return;
+      const p = this.scene.player;
+      const dist = Math.abs(p.col - col) + Math.abs(p.row - row);
+      if (dist === 1) this.scene.events.emit('graze');
+    });
     // With sight: delay the red tile so player sees yellow first, then red
     const redDelay = hasSight ? durationMs * 0.35 : 0;
     tempTile.setAlpha(0);

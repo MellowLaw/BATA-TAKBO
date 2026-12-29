@@ -13,56 +13,10 @@ import { ModeSelect } from './screens/ModeSelect.js';
 import { Settings } from './screens/Settings.js';
 import { GestureTraining } from './screens/GestureTraining.js';
 import { HowToPlay } from './screens/HowToPlay.js';
-import { Leaderboard } from './screens/Leaderboard.js';
 import { About } from './screens/About.js';
 import { GameScreen } from './screens/GameScreen.js';
 import { ResultsScreen } from './screens/ResultsScreen.js';
-import { LoginScreen } from './screens/LoginScreen.js';
-import { ProfileScreen } from './screens/ProfileScreen.js';
-import { AdminDashboard } from './screens/AdminDashboard.js';
-import { TermsScreen } from './screens/TermsScreen.js';
-import { LoadingScreen } from './screens/LoadingScreen.js';
 import { gestureController } from './gesture/GestureController.js';
-import { installBeforeUnloadGuard } from './utils/GuestGuard.js';
-
-// Global fetch interceptor to handle production cross-origin API routing
-(function setupFetchInterceptor() {
-  const originalFetch = window.fetch;
-  window.fetch = function (url, options = {}) {
-    if (typeof url === 'string' && (
-      url.startsWith('/auth') || 
-      url.startsWith('/api') || 
-      url.startsWith('/leaderboard') || 
-      url.startsWith('/admin') || 
-      url.startsWith('/health')
-    )) {
-      // Check if we are running locally or in production
-      const isLocal = window.location.hostname === 'localhost' || 
-                      window.location.hostname === '127.0.0.1' || 
-                      window.location.hostname.startsWith('192.168.') || 
-                      window.location.hostname.startsWith('10.') || 
-                      window.location.hostname.endsWith('.local');
-      
-      if (!isLocal) {
-        const API_URL = import.meta.env.VITE_API_URL || 'https://batatakbo-api.duckdns.org';
-        url = `${API_URL}${url}`;
-      }
-      
-      // Force cross-origin credentials to ensure session cookies are sent/received
-      options.credentials = 'include';
-
-      // Inject Authorization header if JWT token is stored in localStorage
-      const token = localStorage.getItem('bata_takbo_jwt');
-      if (token) {
-        if (!options.headers) {
-          options.headers = {};
-        }
-        options.headers['Authorization'] = `Bearer ${token}`;
-      }
-    }
-    return originalFetch(url, options);
-  };
-})();
 
 // Initialize screen manager
 const screenManager = new ScreenManager('screen-container');
@@ -79,66 +33,16 @@ screenManager.register('mode-select', ModeSelect);
 screenManager.register('settings', Settings);
 screenManager.register('gesture-training', GestureTraining);
 screenManager.register('how-to-play', HowToPlay);
-screenManager.register('leaderboard', Leaderboard);
 screenManager.register('about', About);
 screenManager.register('game-screen', GameScreen);
 screenManager.register('results-screen', ResultsScreen);
-screenManager.register('login-screen', LoginScreen);
-screenManager.register('profile-screen', ProfileScreen);
-screenManager.register('admin-dashboard', AdminDashboard);
-screenManager.register('terms-screen', TermsScreen);
-screenManager.register('loading-screen', LoadingScreen);
 
 async function init() {
-  // Small delay for font loading
-  await document.fonts.ready;
-  
-  // Proactively load the gesture model from IndexedDB into memory
-  try {
-    await gestureController.initialize(null, null);
-  } catch (e) {
-    console.warn('Gesture controller background initialization error:', e);
-  }
+  // The menu does not depend on a camera or a saved model.
+  await screenManager.navigate('main-menu', {}, false);
+  const title = document.getElementById('main-title-img');
+  if (title) await title.decode().catch(() => {});
 
-  // Check for reset_token in URL
-  const urlParams = new URLSearchParams(window.location.search);
-  const resetToken = urlParams.get('reset_token');
-  
-  if (resetToken) {
-    // Clear session and go to login/reset screen
-    localStorage.removeItem('guest_session');
-    window.history.replaceState({}, document.title, window.location.pathname);
-    await screenManager.navigate('login-screen', { resetToken }, false);
-  } else {
-    // Check if session exists
-    const sessionData = localStorage.getItem('guest_session');
-    if (sessionData) {
-      let isValid = true;
-      try {
-        const parsed = JSON.parse(sessionData);
-        if (parsed && parsed.is_guest === false) {
-          // Registered user: attempt to hydrate. If it fails (e.g. 401), we should clear session and login.
-          const hydrated = await state.hydrateFromServer();
-          if (hydrated === false) {
-            isValid = false;
-          }
-        }
-      } catch(e) {
-        // It's an encrypted guest session string, which is always valid locally
-      }
-
-      if (isValid) {
-        await screenManager.navigate('main-menu', {}, false);
-      } else {
-        localStorage.removeItem('guest_session');
-        await screenManager.navigate('login-screen', {}, false);
-      }
-    } else {
-      // Navigate to login screen
-      await screenManager.navigate('login-screen', {}, false);
-    }
-  }
-  
   // Hide loading overlay
   const loadingOverlay = document.getElementById('loading-overlay');
   if (loadingOverlay) {
@@ -158,6 +62,8 @@ clickAudio.volume = 0.5; // Optional: set a reasonable volume
 document.addEventListener('click', (e) => {
   const target = e.target.closest('button, .menu-btn, .back-btn, .ch-flip-wrapper');
   if (target && !target.classList.contains('dpad-btn') && !target.closest('.game-dpad')) {
+    const audio = state.get('settings').audio;
+    clickAudio.volume = audio.muted ? 0 : audio.master * audio.sfx * 0.5;
     clickAudio.currentTime = 0;
     clickAudio.play().catch(() => {});
   }
@@ -189,6 +95,8 @@ document.addEventListener('mouseover', (e) => {
   const target = e.target.closest('button, .menu-btn, .back-btn, .ch-flip-wrapper');
   if (target) {
     if (!e.relatedTarget || !target.contains(e.relatedTarget)) {
+      const audio = state.get('settings').audio;
+      hoverAudio.volume = audio.muted ? 0 : audio.master * audio.sfx * 0.5;
       hoverAudio.currentTime = 0;
       hoverAudio.play().catch(() => {});
     }
@@ -197,9 +105,11 @@ document.addEventListener('mouseover', (e) => {
 
 // Handle back button / escape
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && screenManager.canGoBack()) {
-    screenManager.back();
-  }
+  if (e.key !== 'Escape' || e.repeat || screenManager.transitioning) return;
+  if (screenManager.activeScreenName === 'game-screen') {
+    if (screenManager.activeScreen.isPaused) document.getElementById('btn-resume')?.click();
+    else if (screenManager.activeScreen.game?.scene.getScene('GameScene')?.player) state.emit('game:pause');
+  } else if (screenManager.canGoBack()) screenManager.back();
 });
 
 // Double-tap anywhere to toggle fullscreen
@@ -358,15 +268,12 @@ window.addEventListener('appinstalled', () => {
   window.dispatchEvent(new CustomEvent('pwa-installed'));
 });
 
-if ('serviceWorker' in navigator) {
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js')
       .catch(err => console.warn('SW registration failed:', err));
   });
 }
-
-// Warn guests about losing progress on tab close / refresh
-installBeforeUnloadGuard();
 
 // Offline Detection & Premium Banner UI
 function initOfflineDetector() {
@@ -385,7 +292,7 @@ function initOfflineDetector() {
       offlineBanner.innerHTML = `
         <div style="display: flex; align-items: center; justify-content: center; gap: 10px;">
           <span style="color: #ffb703; font-size: 1.2rem;">⚠️</span>
-          <span><strong>Offline Mode</strong> — Authenticated features & leaderboards are disabled. Guest play is active.</span>
+          <span><strong>Offline Mode</strong> — Only previously loaded assets may be available.</span>
         </div>
       `;
       offlineBanner.style.cssText = `
