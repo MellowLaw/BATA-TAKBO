@@ -120,9 +120,14 @@ document.addEventListener('keydown', (e) => {
 
   // Show a one-time hint overlay when the app first opens (mobile only)
   const isTouchDevice = () => window.matchMedia('(hover: none)').matches;
-  const hintShown = sessionStorage.getItem('fs_hint_shown');
-  if (!hintShown && isTouchDevice()) {
-    sessionStorage.setItem('fs_hint_shown', '1');
+  let showHint = false;
+  try {
+    if (isTouchDevice() && !sessionStorage.getItem('fs_hint_shown')) {
+      sessionStorage.setItem('fs_hint_shown', '1');
+      showHint = true;
+    }
+  } catch { /* Embedded browsers can disable storage. Keep fullscreen available. */ }
+  if (showHint) {
     const hint = document.createElement('div');
     hint.id = 'fs-hint';
     hint.innerHTML = `
@@ -197,7 +202,7 @@ document.addEventListener('keydown', (e) => {
   const requestFS = () => {
     document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {
       // Blocked after popup — show hint again so user can double-tap to retry
-      sessionStorage.removeItem('fs_hint_shown');
+      try { sessionStorage.removeItem('fs_hint_shown'); } catch { /* Optional hint. */ }
     });
   };
 
