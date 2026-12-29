@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import { state } from '../utils/StateManager.js';
 import { audioManager } from './AudioManager.js';
+import { dpadIcon } from '../utils/art.js';
 
 export class HUDScene extends Phaser.Scene {
   constructor() {
@@ -548,12 +549,12 @@ export class HUDScene extends Phaser.Scene {
 
       const img = document.createElement('img');
       img.className = 'dpad-arrow-icon';
-      img.src = `/assets/ui/dpad/arrow-${dir}.png`;
+      img.src = dpadIcon(dir);
       img.draggable = false;
       btn.appendChild(img);
 
       // Fetch the pressed state before the first tap.
-      new Image().src = '/assets/ui/dpad/arrow-' + dir + '-pressed.png';
+      new Image().src = dpadIcon(dir, true);
       dpad.appendChild(btn);
     });
 
@@ -575,14 +576,14 @@ export class HUDScene extends Phaser.Scene {
       clearInterval(repeat);
       if (active) {
         active.classList.remove('dpad-btn--active');
-        active.firstChild.src = '/assets/ui/dpad/arrow-' + active.getAttribute('aria-label') + '.png';
+        active.firstChild.src = dpadIcon(active.getAttribute('aria-label'));
       }
       active = btn;
       queued = null;
       if (!btn) return;
       const dir = btn.getAttribute('aria-label');
       btn.classList.add('dpad-btn--active');
-      btn.firstChild.src = '/assets/ui/dpad/arrow-' + dir + '-pressed.png';
+      btn.firstChild.src = dpadIcon(dir, true);
       const fire = () => game.player.move(dir);
       audioManager.play('sfx_dpad_click', { volume: 0.5 });
       if (game.player.isMoving && !game.player.vineInput) queued = dir;

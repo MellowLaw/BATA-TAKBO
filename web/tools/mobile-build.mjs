@@ -104,6 +104,15 @@ for (const {file,url} of [...assets]) {
   assets.push({file:dest,url:mobileArt[url]});
 }
 const phoneQuery = '(pointer: coarse) and (max-width: 1024px) and (max-height: 1024px)';
+// Inline both states so a late network revalidation cannot hide the controls.
+const dpadImages = {};
+for (const dir of ['up', 'down', 'left', 'right']) {
+  for (const suffix of ['', '-pressed']) {
+    const key = dir + suffix;
+    const bytes = await readFile('public/assets/ui/dpad/arrow-' + key + '.png');
+    dpadImages[key] = 'data:image/png;base64,' + bytes.toString('base64');
+  }
+}
 function responsiveCss(css) {
   const overrides = [];
   const result = css.replace(/url\(['"]?(\/assets\/ui\/backgrounds\/[^)'"]+)['"]?\)/g, (full,url) => {
@@ -126,7 +135,11 @@ const siteBuild = process.argv.includes('--site');
 const outDir = siteBuild ? 'dist' : 'dist-mobile';
 await build({
   publicDir,
-  define: { __PHONE_ART__: JSON.stringify(mobileArt), __PHONE_QUERY__: JSON.stringify(phoneQuery) },
+  define: {
+    __PHONE_ART__: JSON.stringify(mobileArt),
+    __PHONE_QUERY__: JSON.stringify(phoneQuery),
+    __DPAD_IMAGES__: JSON.stringify(dpadImages)
+  },
   build:{outDir,copyPublicDir:false},
   plugins:[{
     name:'guest-assets',enforce:'pre',

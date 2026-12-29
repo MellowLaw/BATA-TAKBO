@@ -1,4 +1,4 @@
-import { art } from '../utils/art.js';
+import { art, dpadIcon } from '../utils/art.js';
 /**
  * GameScreen — The bridge between the web UI and the Phaser Engine
  */
@@ -234,7 +234,7 @@ export const GameScreen = {
       try {
         await Promise.all(['up', 'down', 'left', 'right'].map(dir => {
           const arrow = new Image();
-          arrow.src = '/assets/ui/dpad/arrow-' + dir + '.png';
+          arrow.src = dpadIcon(dir);
           return arrow.decode();
         }));
       } catch {
