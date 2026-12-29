@@ -75,6 +75,14 @@ async function worker() {
   }
 }
 await Promise.all([worker(), worker(), worker()]);
+// An oversized texture can decode successfully yet render as a black box in WebGL.
+for (const {file,url} of assets) {
+  if (!/\.(png|webp)$/i.test(url)) continue;
+  const {width,height} = await sharp(file).metadata();
+  if (Math.max(width,height) > 4096) {
+    throw new Error(`Repack oversized mobile texture ${url} (${width}x${height})`);
+  }
+}
 console.log('Verified lossless WebP replacements:',paths.size);
 const rewrite = code => code.replace(/\/assets\/[^"'`\n]+?\.png/gi, url => paths.get(url) ?? url);
 // Phone layouts render these illustrations far below their source dimensions.

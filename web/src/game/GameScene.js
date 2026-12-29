@@ -246,11 +246,11 @@ export class GameScene extends Phaser.Scene {
       this.load.spritesheet('ch3_explosion_4', '/assets/projectiles/chapter-3/EXPLOSIONS/explosion-4-b.png', { frameWidth: 128, frameHeight: 128 });
       
       this.load.spritesheet('ch3_explosion_2a', '/assets/projectiles/chapter-3/EXPLOSIONS/explosion-2-d.png', { frameWidth: 128, frameHeight: 80 });
-      this.load.spritesheet('ch3_explosion_3a', '/assets/projectiles/chapter-3/EXPLOSIONS/explosion-3-d.png', { frameWidth: 192, frameHeight: 192 });
+      this.load.spritesheet('ch3_explosion_3a', '/assets/projectiles/chapter-3/EXPLOSIONS/explosion-3-d-grid.png', { frameWidth: 192, frameHeight: 192 });
       
       this.load.spritesheet('ch3_explosion_1d', '/assets/projectiles/chapter-3/EXPLOSIONS/explosion-1-d.png', { frameWidth: 64, frameHeight: 64 });
       this.load.spritesheet('ch3_explosion_2d', '/assets/projectiles/chapter-3/EXPLOSIONS/explosion-2-d.png', { frameWidth: 128, frameHeight: 80 });
-      this.load.spritesheet('ch3_explosion_3d', '/assets/projectiles/chapter-3/EXPLOSIONS/explosion-3-d.png', { frameWidth: 192, frameHeight: 192 });
+      this.load.spritesheet('ch3_explosion_3d', '/assets/projectiles/chapter-3/EXPLOSIONS/explosion-3-d-grid.png', { frameWidth: 192, frameHeight: 192 });
       } else {
         // Default fallback for future chapters - use Chapter 1 sprites
         this.load.spritesheet('boss_idle', '/assets/entity/boss/chapter1/chapter-1-idle-sprite.png', { frameWidth: 288, frameHeight: 162 });
@@ -282,7 +282,8 @@ export class GameScene extends Phaser.Scene {
     // FX
     this.load.spritesheet('fx_damage', '/assets/ui/game-ui/generic-sparks/GenericSparks-Sheet.png', { frameWidth: 32, frameHeight: 32 });
     this.load.spritesheet('symbol_alert', '/assets/fx/symbol_alert.png', { frameWidth: 80, frameHeight: 80 });
-    this.load.spritesheet('symbol_alert2', '/assets/fx/symbol_alert2.png', { frameWidth: 80, frameHeight: 80 });
+    // 10 columns x 6 rows keeps the 60-frame warning within mobile texture limits.
+    this.load.spritesheet('symbol_alert2', '/assets/fx/symbol_alert2-grid.png', { frameWidth: 80, frameHeight: 80 });
     this.load.spritesheet('attack_up', '/assets/fx/attack_up.png', { frameWidth: 128, frameHeight: 128 });
     this.load.spritesheet('smoke_up', '/assets/fx/smoke_up.png', { frameWidth: 64, frameHeight: 64 });
     this.load.spritesheet('chest1', '/assets/fx/chest1.png', { frameWidth: 64, frameHeight: 64 });
@@ -593,12 +594,12 @@ export class GameScene extends Phaser.Scene {
         this.anims.create({ key: 'anim_ch3_explosion_4', frames: this.anims.generateFrameNumbers('ch3_explosion_4', { start: 0, end: 11 }), frameRate: 15, repeat: 0 }); // 1536/128=12f
 
         this.anims.create({ key: 'anim_ch3_explosion_2a', frames: this.anims.generateFrameNumbers('ch3_explosion_2a', { start: 0, end: 9 }), frameRate: 15, repeat: 0 });
-        this.anims.create({ key: 'anim_ch3_explosion_3a', frames: this.anims.generateFrameNumbers('ch3_explosion_3a', { start: 0, end: 21 }), frameRate: 15, repeat: 0 }); // 4224/192=22f
+        this.anims.create({ key: 'anim_ch3_explosion_3a', frames: this.anims.generateFrameNumbers('ch3_explosion_3a', { start: 0, end: 21 }), frameRate: 15, repeat: 0 });
 
 
         this.anims.create({ key: 'anim_ch3_explosion_1d', frames: this.anims.generateFrameNumbers('ch3_explosion_1d', { start: 0, end: 7 }), frameRate: 15, repeat: 0 });
         this.anims.create({ key: 'anim_ch3_explosion_2d', frames: this.anims.generateFrameNumbers('ch3_explosion_2d', { start: 0, end: 9 }), frameRate: 15, repeat: 0 });
-        this.anims.create({ key: 'anim_ch3_explosion_3d', frames: this.anims.generateFrameNumbers('ch3_explosion_3d', { start: 0, end: 21 }), frameRate: 15, repeat: 0 }); // 4224/192=22f
+        this.anims.create({ key: 'anim_ch3_explosion_3d', frames: this.anims.generateFrameNumbers('ch3_explosion_3d', { start: 0, end: 21 }), frameRate: 15, repeat: 0 });
       }
     }
 
