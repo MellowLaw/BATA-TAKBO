@@ -6,6 +6,7 @@ import './index.css';
 import { ScreenManager } from './utils/ScreenManager.js';
 import { state } from './utils/StateManager.js';
 import { orientationManager } from './utils/OrientationManager.js';
+import { GuestProfile } from './screens/GuestProfile.js';
 import { MainMenu } from './screens/MainMenu.js';
 import { ChapterSelect } from './screens/ChapterSelect.js';
 import { CharacterSelect } from './screens/CharacterSelect.js';
@@ -27,6 +28,7 @@ window.__gestureController = gestureController;
 
 // Register all screens
 screenManager.register('main-menu', MainMenu);
+screenManager.register('profile-screen', GuestProfile);
 screenManager.register('chapter-select', ChapterSelect);
 screenManager.register('character-select', CharacterSelect);
 screenManager.register('mode-select', ModeSelect);

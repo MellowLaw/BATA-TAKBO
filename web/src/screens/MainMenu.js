@@ -4,6 +4,7 @@
  * Background music fades out when the player clicks Play, but keeps playing
  * for all other menu screens (How to Play, Gesture Setup, Settings, About).
  */
+import { activeProfile, avatarPath, temporary } from '../utils/GuestProfiles.js';
 import { state } from '../utils/StateManager.js';
 
 
@@ -47,12 +48,21 @@ export const MainMenu = {
           </nav>
         </div>
 
-        <div class="main-menu__version">Progress saved in this browser</div>
+        <div class="main-menu__top-right">
+          <button id="icon-profile" aria-label="Guest profile">
+            <img src="${avatarPath(activeProfile.avatar)}" alt="">
+          </button>
+        </div>
+        <div class="main-menu__version">${temporary ? 'Browser storage unavailable' : 'Progress and gestures saved in this browser'}</div>
       </div>
     `;
   },
 
   onEnter(el, params = {}) {
+    const icon = el.querySelector('#icon-profile');
+    icon.title = activeProfile.name;
+    icon.setAttribute('aria-label', 'Guest profile, ' + activeProfile.name);
+    icon.onclick = () => window.__screenManager.navigate('profile-screen');
     const video = el.querySelector('.main-menu__video');
     this.video = video;
     const touch = matchMedia('(pointer: coarse)').matches;

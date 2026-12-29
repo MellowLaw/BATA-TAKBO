@@ -20,7 +20,7 @@ const assets = [];
 const queue = [];
 for (const file of await files('public')) {
   const url = file.slice('public'.length);
-  if (/\.aseprite$|^\/_redirects$|\/User Profiles\/|\/main-title-admin\.png$/.test(url)) continue;
+  if (/\.aseprite$|^\/_redirects$|\/main-title-admin\.png$/.test(url)) continue;
   if (/^\/icons\/icon-\d+\.png$/.test(url)) {
     // The three source icons are all 1024px. Match the web manifest sizes.
     const size = Number(url.match(/icon-(\d+)/)[1]);
@@ -35,7 +35,7 @@ for (const file of await files('public')) {
         queue.push({file,url});
         continue;
       }
-    } else if (!url.startsWith('/assets/ui/dpad/')) continue;
+    } else if (!url.startsWith('/assets/ui/dpad/') && !url.startsWith('/assets/ui/User Profiles/')) continue;
   }
   if (url === '/assets/fonts/GigaSaturn.ttf' && !text.includes(url)) continue;
   assets.push({file,url});

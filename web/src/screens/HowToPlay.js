@@ -7,7 +7,7 @@ import { state } from '../utils/StateManager.js';
 export const HowToPlay = {
   render() {
     const tutorials = [
-      { id: 1, title: 'Movement', img: '/assets/ui/tutorials/tuts1.png', desc: 'Move your character to avoid attacks. Make sure to avoid the red tiles as a warning. Use hand gestures or arrow keys.' },
+      { id: 1, title: 'Movement', img: '/assets/ui/tutorials/tuts1.png', desc: 'Dodge attacks by moving off red tiles. Use WASD, arrow keys, the D-pad or hand gestures.' },
       { id: 2, title: 'Health / Lives', img: '/assets/ui/tutorials/tuts2.png', desc: 'Avoid getting hit to preserve your lives. Collect garlic or rubies to restore health!' },
       { id: 3, title: 'Power Ups & Loots', img: '/assets/ui/tutorials/tuts3.png', desc: 'Open chests for power-ups. Watch out for cursed chests that heal the boss!' },
       { id: 4, title: 'Attacking the Boss', img: '/assets/ui/tutorials/tuts4.png', desc: 'Find the rainbow sword to deal damage to the boss. After dodging attacks, a sword will appear — move to it quickly to strike back!' },

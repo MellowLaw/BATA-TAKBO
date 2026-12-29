@@ -59,7 +59,7 @@ export const CharacterSelect = {
             <div class="cs-item cs-item--ctrl" data-control="keyboard" style="animation-delay:0.18s">
               <img class="cs-ctrl-icon" src="/assets/ui/keyboard_gesture.png" alt="Keyboard" draggable="false" />
               <span class="cs-name">Keyboard / D-Pad</span>
-              <span class="cs-tag">Arrow keys or touch</span>
+              <span class="cs-tag">WASD, arrows or touch</span>
             </div>
           </div>
         </div>
@@ -112,10 +112,7 @@ export const CharacterSelect = {
           // Match the setup minimum, including a neutral pose.
           await gestureController.initialize(null, null);
           if (!el.isConnected) return;
-          const counts = gestureController.getSampleCounts();
-          const DIRECTIONS = ['up', 'down', 'left', 'right', 'idle'];
-          const hasTrainedGestures = DIRECTIONS.every(d => (counts[d] || 0) >= 200);
-          if (!hasTrainedGestures) {
+          if (!gestureController.getTrainingProgress().complete) {
             // Show popup explaining gestures need to be set up first
             const dialogue = new DialogueBox('cs-step-2');
             dialogue.show({

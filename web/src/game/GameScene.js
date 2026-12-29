@@ -1097,7 +1097,18 @@ export class GameScene extends Phaser.Scene {
       });
     }
 
-    this.cursors = this.input.keyboard.createCursorKeys();
+    if (this.control === 'keyboard') {
+      const arrows = this.input.keyboard.createCursorKeys();
+      const wasd = this.input.keyboard.addKeys({ up: 'W', left: 'A', down: 'S', right: 'D' });
+      this.directionKeys = Object.keys(wasd).map(dir => {
+        const input = { dir, arrow: arrows[dir], letter: wasd[dir], pressed: false, elapsed: 0 };
+        // Phaser clears JustDown on release, even if a tap fits between frames.
+        const press = () => { input.pressed = true; };
+        input.arrow.on('down', press);
+        input.letter.on('down', press);
+        return input;
+      });
+    }
 
     // (Cheat codes removed for production security and leaderboard integrity)
 
@@ -1646,31 +1657,29 @@ export class GameScene extends Phaser.Scene {
     const HOLD_INITIAL_DELAY = 300; // ms before continuous kicks in
     const HOLD_REPEAT_INTERVAL = 160; // ms between repeated moves while held
 
-    // Keyboard: tap = JustDown (1 tile), hold = isDown after initial delay
-    // Only active when control type is keyboard (not gesture)
+    // Each direction shares a tap and hold timer across both key bindings.
     if (this.control === 'keyboard') {
-      const dirs = ['up', 'down', 'left', 'right'];
-      dirs.forEach(dir => {
-        if (Phaser.Input.Keyboard.JustDown(this.cursors[dir])) {
+      for (const input of this.directionKeys) {
+        const { dir } = input;
+        if (input.pressed) {
+          input.pressed = false;
           this.player.move(dir);
-          this._keyHoldTimers = this._keyHoldTimers || {};
-          this._keyHoldTimers[dir] = HOLD_REPEAT_INTERVAL - HOLD_INITIAL_DELAY; // negative = in delay phase
+          input.elapsed = HOLD_REPEAT_INTERVAL - HOLD_INITIAL_DELAY;
           const btn = document.querySelector(`.dpad-${dir}`);
           if (btn) {
             btn.classList.add('dpad-btn--active');
             setTimeout(() => btn.classList.remove('dpad-btn--active'), 150);
           }
-        } else if (this.cursors[dir].isDown) {
-          this._keyHoldTimers = this._keyHoldTimers || {};
-          this._keyHoldTimers[dir] = (this._keyHoldTimers[dir] || 0) + delta;
-          if (this._keyHoldTimers[dir] >= HOLD_REPEAT_INTERVAL) {
-            this._keyHoldTimers[dir] = 0;
+        } else if (input.arrow.isDown || input.letter.isDown) {
+          input.elapsed += delta;
+          if (input.elapsed >= HOLD_REPEAT_INTERVAL) {
+            input.elapsed = 0;
             this.player.move(dir);
           }
         } else {
-          if (this._keyHoldTimers) this._keyHoldTimers[dir] = 0;
+          input.elapsed = 0;
         }
-      });
+      }
     }
 
     if (this._heldGesture) {
@@ -1850,38 +1859,23 @@ export class GameScene extends Phaser.Scene {
     this.player.isInvincible = true;
     if (this.unsubGesture) this.unsubGesture();
 
-    const { width, height } = this.game.config;
-    const bg = this.add.graphics();
-    bg.fillStyle(0x000000, 0.8);
-    bg.fillRect(0, 0, width, height);
-    bg.setDepth(999);
-
-    const msg = isVictory ? "VICTORY!" : "GAME OVER";
-    const color = isVictory ? "#ffd700" : "#ff0000";
-
-    // Center on the game area (grid area), accounting for panel position
-    const panelWidth = Math.max(width < 768 ? 160 : 250, Math.min(450, width * 0.28));
-    const gameAreaX = this.isPanelRight ? 0 : panelWidth;
-    const gameAreaW = width - panelWidth;
-    const gameAreaCenterX = gameAreaX + gameAreaW / 2;
-
-    // Responsive font size: smaller on mobile, larger on desktop
-    const isMobile = width < 768 || height < 600;
-    const maxFontSize = isMobile ? 48 : 72;
-    const minFontSize = isMobile ? 24 : 32;
-    const flashFontSize = Math.max(minFontSize, Math.min(maxFontSize, Math.floor(gameAreaW * 0.12)));
-
-    this.add.text(gameAreaCenterX, height / 2, msg, {
-      fontFamily: 'GigaSaturn', fontSize: `${flashFontSize}px`, color,
-      stroke: '#000000', strokeThickness: isMobile ? 4 : 8,
-      shadow: { offsetX: 0, offsetY: 0, color: color, blur: isMobile ? 15 : 30, fill: true }
-    }).setOrigin(0.5).setDepth(1000);
+    // Cover both Phaser scenes and the DOM controls, even after a resize.
+    const banner = document.getElementById('run-outcome');
+    banner.textContent = isVictory ? 'VICTORY!' : 'GAME OVER';
+    banner.classList.toggle('defeat', !isVictory);
+    banner.hidden = false;
+    document.getElementById('game-stage').inert = true;
 
     this.time.delayedCall(3000, () => {
       const elapsedSecs = Math.floor(this.runMs / 1000);
 
-      // Endless mode: save accumulated score, skip chapter unlock logic
+      // Endless records are local to this guest and never unlock chapters.
       if (this.isEndless) {
+        const progress = state.get('chapterProgress');
+        progress.endlessBest ??= {};
+        progress.endlessBest[this.chapterId] = Math.max(progress.endlessBest[this.chapterId] ?? 0, this.endlessScore);
+        state.set('chapterProgress', progress);
+        state.saveChapterProgress(false);
         this.scene.stop('HUDScene');
         state.set('lastGameResult', {
           chapterId: this.chapterId, isVictory: false,

@@ -749,7 +749,7 @@ export class Grid {
    * Show a temporary red warning tile that auto-disappears after durationMs.
    * Uses a separate graphics object so it doesn't pollute the base grid.
    */
-  telegraph(col, row, durationMs = 1500) {
+  telegraph(col, row, durationMs = 1500, angle = null) {
     // Reject out-of-bounds tiles — some attack paths (e.g. Cthulhu's ±12-tile
     // sweeps) generate coordinates beyond the board and would paint red
     // rectangles floating in the void.
@@ -777,6 +777,15 @@ export class Grid {
     const tempTile = this.scene.add.image(cx, cy, 'red_tile');
     tempTile.setDisplaySize(this.tileSize, this.tileSize);
     tempTile.setDepth(5);
+    if (angle !== null) {
+      // Point along the projectile's path. A polygon stays legible without
+      // depending on a device's arrow glyphs or emoji font.
+      const arrow = this.scene.add.polygon(cx, cy,
+        [0, 11, 19, 11, 19, 0, 40, 18, 19, 36, 19, 25, 0, 25], 0xfff7ce)
+        .setStrokeStyle(3, 0x300405).setAngle(angle).setScale(this.tileSize / 55)
+        .setDepth(90).setName('warning-arrow');
+      tempTile.once('destroy', () => arrow.destroy());
+    }
     // Graze detection: when the telegraph resolves, a player standing in an
     // orthogonally-adjacent tile just dodged danger by one tile — emit for
     // the endless-mode graze bonus (GameScene caps and scores it).
@@ -805,15 +814,15 @@ export class Grid {
     });
   }
 
-  telegraphRow(row, durationMs = 1500) {
+  telegraphRow(row, durationMs = 1500, angle = null) {
     for (let c = 0; c < this.cols; c++) {
-      this.telegraph(c, row, durationMs);
+      this.telegraph(c, row, durationMs, c === (angle === 180 ? this.cols - 1 : 0) ? angle : null);
     }
   }
 
-  telegraphCol(col, durationMs = 1500) {
+  telegraphCol(col, durationMs = 1500, angle = null) {
     for (let r = 0; r < this.rows; r++) {
-      this.telegraph(col, r, durationMs);
+      this.telegraph(col, r, durationMs, r === 0 ? angle : null);
     }
   }
 

@@ -472,11 +472,16 @@ export class HUDScene extends Phaser.Scene {
     this.bloodOverlay.setDisplaySize(width - panelWidth, height);
     this.bloodOverlay.setDepth(5);
     this.bloodOverlay.setAlpha(0); // hidden until needed
+    this.charmNotice = this.add.text(0, height / 2, 'CONTROLS\nINVERTED', {
+      fontFamily: 'GigaSaturn', fontStyle: 'bold', fontSize: '32px',
+      color: '#ff77cc', align: 'center', stroke: '#100009', strokeThickness: 6,
+      backgroundColor: '#190914', padding: { x: 6, y: 6 }
+    }).setOrigin(0.5).setDepth(30).setVisible(false);
     state.emit('game:scene_created');
 
   }
 
-  layoutWideView(extra) {
+  layoutWideView(extra, inset) {
     if (this.isPracticeTutorial) {
       this.cameras.main.scrollX = -extra / 2;
       this.practiceBg.setScale(Math.max(this.scale.width / this.practiceBg.width,
@@ -487,11 +492,15 @@ export class HUDScene extends Phaser.Scene {
 
     // The panel stays flush with its selected edge. Space the top bar
     // across the remaining area, preserving the original 16:9 positions.
-    const shift = this.isPanelRight ? extra : 0;
+    const shift = this.isPanelRight ? extra - inset : inset;
+    this.panelBg.x = this.isPanelRight ? this.game.config.width - this.panelWidth : -inset;
+    this.panelBg.displayWidth = this.panelWidth + inset;
     this.cameras.main.scrollX = -shift;
+    const start = this.isPanelRight ? 0 : inset;
+    const room = extra - inset;
     const move = (item, fraction) => {
       item.baseX ??= item.x;
-      item.x = item.baseX + Math.round(extra * fraction) - shift;
+      item.x = item.baseX + start + Math.round(room * fraction) - shift;
     };
     const values = [this.timerText, this.scoreText, this.infWaveText, this.infComboText];
     this._topBarLabels.forEach((label, i) => {
@@ -500,8 +509,13 @@ export class HUDScene extends Phaser.Scene {
       move(values[i], fraction);
     });
     this.hearts.forEach(heart => move(heart, 1));
-    this.bloodOverlay.x = this.isPanelRight ? -extra : this.panelWidth;
-    this.bloodOverlay.displayWidth = this.scale.width - this.panelWidth;
+    this.bloodOverlay.x = this.isPanelRight ? -shift : this.panelWidth;
+    this.bloodOverlay.displayWidth = this.scale.width - this.panelWidth - inset;
+    const board = this.scene.get('GameScene').grid;
+    const margin = (this.bloodOverlay.displayWidth - board.boardWidth) / 2;
+    const edge = this.isPanelRight ? -shift : this.game.config.width + room;
+    this.charmNotice.x = edge + (this.isPanelRight ? 1 : -1) * margin / 2;
+    this.charmNotice.setScale(Math.min(1.35, (margin - 16) / this.charmNotice.width));
     for (const id of ['game-dpad', 'game-camera-pip', 'cam-eye-overlay']) {
       const element = document.getElementById(id);
       if (element) element.style.translate = shift + 'px 0';
@@ -801,7 +815,9 @@ export class HUDScene extends Phaser.Scene {
   }
 
   update(time, delta) {
-    this.elapsed = this.scene.get('GameScene')?.runMs ?? this.elapsed;
+    const game = this.scene.get('GameScene');
+    this.elapsed = game?.runMs ?? this.elapsed;
+    this.charmNotice?.setVisible(!!game?.player?.isCharmed && !game.isGameOver);
     const seconds = Math.floor(this.elapsed / 1000);
     const minutes = Math.floor(seconds / 60);
     const displaySecs = seconds % 60;
@@ -863,7 +879,7 @@ export class HUDScene extends Phaser.Scene {
     if (entries.length === 0) return;
 
     const w = this.game.config.width;
-    const pw = Math.max(w < 768 ? 160 : 250, Math.min(450, w * 0.28));
+    const pw = this.panelWidth - this.cameras.main.scrollX;
     const gameAreaX = this.isPanelRight ? 0 : pw;
     let cursorX = gameAreaX + 40;
     const y = 58;

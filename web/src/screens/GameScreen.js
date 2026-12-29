@@ -68,6 +68,7 @@ export const GameScreen = {
 
         </div>
 
+        <div id="run-outcome" role="status" hidden></div>
         <div id="pause-menu" class="hidden" style="
           position: absolute;
           top: 0; left: 0; right: 0; bottom: 0;
@@ -208,7 +209,7 @@ export const GameScreen = {
         control = this._runParams.control = 'keyboard';
         state.set('selectedControl', control);
         pip.style.display = 'none';
-        alert('Camera unavailable. Use the arrow keys or the on-screen controls for this run.');
+        alert('Camera unavailable. Use WASD, arrow keys or the on-screen controls for this run.');
       }
 
       // Camera permission popup exits fullscreen — restore on next touch
@@ -256,10 +257,17 @@ export const GameScreen = {
         if (this.game.scale.width !== viewWidth) this.game.scale.resize(viewWidth, height);
         const scene = this.game.scene.getScene('GameScene');
         const hud = this.game.scene.getScene('HUDScene');
-        scene.cameras.main.setScroll(-extra / 2, 0);
+        // Keep the outer arrow clear of a phone edge or camera cutout.
+        const side = hud.isPanelRight ? 'right' : 'left';
+        const safe = parseFloat(getComputedStyle(stage).getPropertyValue('scroll-padding-' + side)) || 0;
+        const inset = hud.isPracticeTutorial ? 0 : Math.min(extra, Math.ceil(Math.max(safe,
+          matchMedia('(pointer: coarse)').matches ? 18 : 0) / scale));
+        const boardShift = (extra + (hud.isPanelRight ? -inset : inset)) / 2;
+        scene.cameras.main.setScroll(-boardShift, 0);
         const { panelImg, panelRect } = scene.grid;
         panelImg.setScale(Math.max(height / panelImg.height, (panelRect.w + extra) / panelImg.width));
-        hud.layoutWideView(extra);
+        hud.layoutWideView(extra, inset);
+        el.querySelector('#btn-pause-dom').style.translate = (hud.isPanelRight ? 0 : inset) + 'px 0';
       }
       this.game?.scale?.updateBounds();
     };

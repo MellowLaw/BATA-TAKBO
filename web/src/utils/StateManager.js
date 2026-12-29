@@ -1,3 +1,4 @@
+import { guestKey } from './GuestSlot.js';
 /**
  * StateManager — Global state & event bus
  * Centralized state management with pub/sub events
@@ -80,7 +81,7 @@ class StateManager {
    */
   async saveSettings(sync = true) {
     try {
-      localStorage.setItem('bata_takbo_settings', JSON.stringify(this._state.settings));
+      localStorage.setItem(guestKey('bata_takbo_settings'), JSON.stringify(this._state.settings));
       if (sync) await this._syncToServer();
     } catch (e) {
       console.warn('Failed to save settings:', e);
@@ -119,7 +120,7 @@ class StateManager {
     };
 
     try {
-      const saved = localStorage.getItem('bata_takbo_settings');
+      const saved = localStorage.getItem(guestKey('bata_takbo_settings'));
       if (saved) {
         const parsed = JSON.parse(saved);
         // Deep merge with defaults
@@ -133,7 +134,7 @@ class StateManager {
 
   _loadTutorialState() {
     try {
-      const saved = localStorage.getItem('bata_takbo_tutorial');
+      const saved = localStorage.getItem(guestKey('bata_takbo_tutorial'));
       if (saved) {
         const parsed = JSON.parse(saved);
         const val = typeof parsed === 'boolean' ? parsed
@@ -146,7 +147,7 @@ class StateManager {
 
   _loadGestureSetupState() {
     try {
-      const saved = localStorage.getItem('bata_takbo_gesture_setup');
+      const saved = localStorage.getItem(guestKey('bata_takbo_gesture_setup'));
       if (saved) {
         const parsed = JSON.parse(saved);
         return parsed === true;
@@ -157,7 +158,7 @@ class StateManager {
 
   _loadPracticeTutorialState() {
     try {
-      const saved = localStorage.getItem('bata_takbo_practice_tutorial');
+      const saved = localStorage.getItem(guestKey('bata_takbo_practice_tutorial'));
       if (saved) {
         const parsed = JSON.parse(saved);
         return parsed === true;
@@ -168,14 +169,14 @@ class StateManager {
 
   async savePracticeTutorialState(sync = true) {
     try {
-      localStorage.setItem('bata_takbo_practice_tutorial', JSON.stringify(this._state.practiceTutorialComplete));
+      localStorage.setItem(guestKey('bata_takbo_practice_tutorial'), JSON.stringify(this._state.practiceTutorialComplete));
       if (sync) await this._syncToServer();
     } catch (e) { /* ignore */ }
   }
 
   async saveGestureSetupState(sync = true) {
     try {
-      localStorage.setItem('bata_takbo_gesture_setup', JSON.stringify(this._state.gestureSetupComplete));
+      localStorage.setItem(guestKey('bata_takbo_gesture_setup'), JSON.stringify(this._state.gestureSetupComplete));
       if (sync) await this._syncToServer();
     } catch (e) { /* ignore */ }
   }
@@ -184,7 +185,7 @@ class StateManager {
 
   _loadChapterProgress() {
     try {
-      const saved = localStorage.getItem('bata_takbo_progress');
+      const saved = localStorage.getItem(guestKey('bata_takbo_progress'));
       if (saved) return JSON.parse(saved);
     } catch (e) { /* ignore */ }
     return { chaptersUnlocked: [1], chaptersCompleted: [], bestScores: {} };
@@ -192,7 +193,7 @@ class StateManager {
 
   async saveTutorialState(sync = true) {
     try {
-      localStorage.setItem('bata_takbo_tutorial', JSON.stringify(this._state.tutorialComplete));
+      localStorage.setItem(guestKey('bata_takbo_tutorial'), JSON.stringify(this._state.tutorialComplete));
       if (sync) await this._syncToServer();
     } catch (e) { /* ignore */ }
   }
@@ -200,7 +201,7 @@ class StateManager {
 
   async saveChapterProgress(sync = true) {
     try {
-      localStorage.setItem('bata_takbo_progress', JSON.stringify(this._state.chapterProgress));
+      localStorage.setItem(guestKey('bata_takbo_progress'), JSON.stringify(this._state.chapterProgress));
       if (sync) await this._syncToServer();
     } catch (e) { /* ignore */ }
   }
@@ -237,14 +238,14 @@ class StateManager {
     localStorage.removeItem('guest_session');
     localStorage.removeItem('bata_takbo_jwt');
     try {
-      localStorage.removeItem('bata_takbo_settings');
-      localStorage.removeItem('bata_takbo_tutorial');
-      localStorage.removeItem('bata_takbo_progress');
+      localStorage.removeItem(guestKey('bata_takbo_settings'));
+      localStorage.removeItem(guestKey('bata_takbo_tutorial'));
+      localStorage.removeItem(guestKey('bata_takbo_progress'));
     } catch(e) {}
 
     try {
-      localStorage.removeItem('bata_takbo_gesture_setup');
-      localStorage.removeItem('bata_takbo_practice_tutorial');
+      localStorage.removeItem(guestKey('bata_takbo_gesture_setup'));
+      localStorage.removeItem(guestKey('bata_takbo_practice_tutorial'));
       localStorage.removeItem('bata_takbo_preset_avatar');
     } catch(e) {}
 
@@ -351,10 +352,10 @@ class StateManager {
     // settings deliberately not reset — user UI prefs persist across accounts on same device.
     // Also wipe localStorage so stale values never leak to a different account on the same device.
     try {
-      localStorage.removeItem('bata_takbo_tutorial');
-      localStorage.removeItem('bata_takbo_gesture_setup');
-      localStorage.removeItem('bata_takbo_practice_tutorial');
-      localStorage.removeItem('bata_takbo_progress');
+      localStorage.removeItem(guestKey('bata_takbo_tutorial'));
+      localStorage.removeItem(guestKey('bata_takbo_gesture_setup'));
+      localStorage.removeItem(guestKey('bata_takbo_practice_tutorial'));
+      localStorage.removeItem(guestKey('bata_takbo_progress'));
     } catch(e) {}
   }
 
@@ -433,11 +434,11 @@ class StateManager {
 
       // Mirror to localStorage WITHOUT triggering another server round-trip.
       try {
-        localStorage.setItem('bata_takbo_tutorial', JSON.stringify(this._state.tutorialComplete));
-        localStorage.setItem('bata_takbo_practice_tutorial', JSON.stringify(this._state.practiceTutorialComplete));
-        localStorage.setItem('bata_takbo_gesture_setup', JSON.stringify(this._state.gestureSetupComplete));
-        localStorage.setItem('bata_takbo_progress', JSON.stringify(this._state.chapterProgress));
-        localStorage.setItem('bata_takbo_settings', JSON.stringify(this._state.settings));
+        localStorage.setItem(guestKey('bata_takbo_tutorial'), JSON.stringify(this._state.tutorialComplete));
+        localStorage.setItem(guestKey('bata_takbo_practice_tutorial'), JSON.stringify(this._state.practiceTutorialComplete));
+        localStorage.setItem(guestKey('bata_takbo_gesture_setup'), JSON.stringify(this._state.gestureSetupComplete));
+        localStorage.setItem(guestKey('bata_takbo_progress'), JSON.stringify(this._state.chapterProgress));
+        localStorage.setItem(guestKey('bata_takbo_settings'), JSON.stringify(this._state.settings));
       } catch (e) { /* ignore */ }
 
       return true;

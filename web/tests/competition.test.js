@@ -48,3 +48,49 @@ test('ties, missing hands and empty models stay neutral', async () => {
   assert.equal((await model.predict(vector(1))).label, 'idle');
   assert.equal((await model.predict([])).label, 'idle');
 });
+
+test('unfamiliar and ambiguous poses do not move the player', async () => {
+  const model = new GestureClassifier();
+  for (let i = 0; i < 8; i++) model.addExample(vector(0), 'up');
+  assert.equal((await model.predict(vector(2))).label, 'idle');
+  const similar = vector(0);
+  similar[1] = 0.05;
+  model.addExample(similar, 'right');
+  assert.equal((await model.predict(vector(0))).label, 'idle');
+  assert.equal((await model.predict(Array(63).fill(NaN))).label, 'idle');
+});
+
+test('guest saves retain legacy keys and separate all four slots', async () => {
+  const { guestKey, slots } = await import('../src/utils/GuestSlot.js');
+  for (const key of ['custom_knn_v1', 'bata_takbo_progress', 'bata_takbo_tutorial']) {
+    assert.equal(guestKey(key, 1), key);
+    assert.equal(new Set(slots.map(n => guestKey(key, n))).size, 4);
+  }
+});
+
+test('editing a guest keeps the existing preset and progress, with unique local names', async t => {
+  const saved = new Map([
+    ['bata_takbo_preset_avatar', '/assets/ui/User Profiles/Icons_03.png'],
+    ['bata_takbo_progress', 'existing progress'],
+    ['bata_takbo_profile_guest_2', JSON.stringify({ name: 'PlayerTwo', avatar: 2 })]
+  ]);
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, value)
+  } });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete globalThis.localStorage;
+  });
+  const { activeProfile, readProfile, saveProfile } = await import('../src/utils/GuestProfiles.js');
+  assert.match(activeProfile.name, /^Guest_\d{4}$/);
+  assert.equal(activeProfile.avatar, 3);
+  assert.throws(() => saveProfile('  ', 1));
+  assert.throws(() => saveProfile('playertwo', 1));
+  assert.throws(() => saveProfile('Player', 41));
+  saveProfile('  Player  ', 40);
+  assert.deepEqual(readProfile(1), { name: 'Player', avatar: 40 });
+  assert.equal(readProfile(2).name, 'PlayerTwo');
+  assert.equal(saved.get('bata_takbo_progress'), 'existing progress');
+});

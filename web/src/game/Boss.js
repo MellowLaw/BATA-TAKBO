@@ -2562,7 +2562,7 @@ R8: . . . . Y . . . .
                 
                 // telegraph the 3 rows initially to warn player (faster)
                 this.grid.telegraphRow(r-1, 600);
-                this.grid.telegraphRow(r, 1000);
+                this.grid.telegraphRow(r, 1000, 0);
                 this.grid.telegraphRow(r+1, 600);
                 
                 this.scene.time.delayedCall(600, () => {
@@ -2622,7 +2622,7 @@ R8: . . . . Y . . . .
 
     // Telegraph only rows that will have sharks
     for (let r = 0; r < rows; r++) {
-      if (!safeRows.has(r)) this.grid.telegraphRow(r, 1200);
+      if (!safeRows.has(r)) this.grid.telegraphRow(r, 1200, 180);
     }
 
     // Spawn 1 shark per row (except safe rows)
@@ -2861,7 +2861,7 @@ R8: . . . . Y . . . .
           const pix = this.grid.getPixelPosition(pt.c, pt.r);
           
           // ONLY 1 red tile per bat (not 3x3)
-          this.grid.telegraph(pt.c, pt.r, 500);
+          this.grid.telegraph(pt.c, pt.r, 500, 90);
           
           this.scene.time.delayedCall(500, () => {
             if (this.hp <= 0 || this.scene.isGameOver) return;
@@ -2982,8 +2982,8 @@ R8: . . . . Y . . . .
           // Choose direction: 0=horizontal, 1=vertical, 2=diagonal-down, 3=diagonal-up
           const direction = Phaser.Math.Between(0, 3);
           
-          // Telegraph single tile
-          this.grid.telegraph(pt.c, pt.r, 500);
+          const angle = [0, 90, 45, -45][direction];
+          this.grid.telegraph(pt.c, pt.r, 500, angle);
           
           this.scene.time.delayedCall(500, () => {
             if (this.hp <= 0 || this.scene.isGameOver) return;
@@ -2993,7 +2993,7 @@ R8: . . . . Y . . . .
             audioManager.play(`ch3_laser_shot${laserVariant === 1 ? '' : '_' + laserVariant}`, { volume: 0.75 });
 
             // Spawn beam based on direction
-            let beam, startX, startY, endX, endY, angle;
+            let beam, startX, startY, endX, endY;
             const speed = 1400; // Beam travel duration
             
             switch(direction) {
@@ -3002,14 +3002,12 @@ R8: . . . . Y . . . .
                 endX = this.grid.getPixelPosition(this.grid.cols + 2, pt.r).x;
                 startY = pix.y;
                 endY = pix.y;
-                angle = 0;
                 break;
               case 1: // Vertical - top to bottom
                 startX = pix.x;
                 endX = pix.x;
                 startY = this.grid.getPixelPosition(pt.c, -2).y;
                 endY = this.grid.getPixelPosition(pt.c, this.grid.rows + 2).y;
-                angle = 90;
                 break;
               case 2: // Diagonal down-right
                 startX = this.grid.getPixelPosition(-2, -2).x;
@@ -3021,14 +3019,12 @@ R8: . . . . Y . . . .
                 startY = pix.y - (this.grid.rows * ts);
                 endX = pix.x + (this.grid.cols * ts);
                 endY = pix.y + (this.grid.rows * ts);
-                angle = 45;
                 break;
               case 3: // Diagonal up-right
                 startX = pix.x - (this.grid.cols * ts);
                 startY = pix.y + (this.grid.rows * ts);
                 endX = pix.x + (this.grid.cols * ts);
                 endY = pix.y - (this.grid.rows * ts);
-                angle = -45;
                 break;
             }
             
@@ -3332,15 +3328,7 @@ R8: . . . . Y . . . .
         { fontFamily: 'GigaSaturn', fontSize: '72px', color: '#ff00aa', fontStyle: 'bold', stroke: '#000', strokeThickness: 10 }
       ).setOrigin(0.5).setDepth(300).setAlpha(0).setScale(0.5);
       
-      // Subtext: "inverted controllers"
-      const subText = this.scene.add.text(
-        centerX,
-        centerY + 40,
-        "inverted controllers", 
-        { fontFamily: 'GigaSaturn', fontSize: '28px', color: '#ffffff', stroke: '#000', strokeThickness: 4 }
-      ).setOrigin(0.5).setDepth(300).setAlpha(0);
-      
-      // Pop in and fade out animation for both texts
+      // The HUD keeps the controls warning visible throughout the spell.
       this.scene.tweens.add({
         targets: sirenText,
         alpha: 1,
@@ -3360,25 +3348,6 @@ R8: . . . . Y . . . .
         }
       });
       
-      this.scene.tweens.add({
-        targets: subText,
-        alpha: 0.9,
-        duration: 400,
-        delay: 200,
-        ease: 'Back.easeOut',
-        onComplete: () => {
-          this.scene.tweens.add({
-            targets: subText,
-            alpha: 0,
-            y: subText.y - 50,
-            duration: 800,
-            delay: 400,
-            ease: 'Power2',
-            onComplete: () => subText.destroy()
-          });
-        }
-      });
-
       this.scene.player.isCharmed = true;
       
       // TELEPORT player to bottom row (last row of 9x9 grid)
@@ -3433,7 +3402,7 @@ R8: . . . . Y . . . .
                if (this.hp <= 0 || this.scene.isGameOver) return;
                
                this.grid.telegraphCol(mgC - 1, 600);
-               this.grid.telegraphCol(mgC, 600);
+               this.grid.telegraphCol(mgC, 600, 90);
                this.grid.telegraphCol(mgC + 1, 600);
                
                this.scene.time.delayedCall(600, () => {
@@ -3489,7 +3458,7 @@ R8: . . . . Y . . . .
          } else if (isGiant) {
             const mgC = Phaser.Math.Between(1, this.grid.cols - 2);
             this.grid.telegraphCol(mgC - 1, 700);
-            this.grid.telegraphCol(mgC, 700);
+            this.grid.telegraphCol(mgC, 700, 90);
             this.grid.telegraphCol(mgC + 1, 700);
             
             this.scene.time.delayedCall(700, () => {
@@ -3562,7 +3531,7 @@ R8: . . . . Y . . . .
             
             colsToHit.forEach((c, idx) => {
                this.scene.time.delayedCall(idx * 150, () => {
-                 this.grid.telegraphCol(c, 700);
+                 this.grid.telegraphCol(c, 700, 90);
                  this.scene.time.delayedCall(700, () => {
                     if (this.hp <= 0 || this.scene.isGameOver) return;
                     const beamX = this.grid.getPixelPosition(c, 0).x;

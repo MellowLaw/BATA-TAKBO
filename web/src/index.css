@@ -1240,6 +1240,10 @@ a {
 }
 
 /* Version tag */
+#icon-profile { padding: 0; background: #111; overflow: hidden; }
+#icon-profile img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+.main-menu .main-menu__top-right { right: max(var(--space-md), env(safe-area-inset-right)); }
+
 .main-menu__version {
   position: absolute;
   bottom: var(--space-sm);
@@ -4409,6 +4413,23 @@ a {
 }
 
 /* The side buttons span both rows. Up and down meet at the center. */
+#game-stage {
+  scroll-padding-left: env(safe-area-inset-left);
+  scroll-padding-right: env(safe-area-inset-right);
+}
+
+#run-outcome {
+  position: absolute;
+  inset: 0;
+  z-index: 110;
+  background: rgba(0,0,0,.84);
+  color: #ffd700;
+  font: clamp(32px, 10vmin, 120px) var(--font-display);
+  text-shadow: 0 0 .35em currentColor;
+}
+#run-outcome:not([hidden]) { display: grid; place-items: center; }
+#run-outcome.defeat { color: #ff4848; }
+
 .game-dpad {
   position: absolute;
   z-index: 50;
@@ -5473,4 +5494,70 @@ a {
     row-gap: 8px;
     column-gap: 4px;
   }
+}
+/* Guest-only edition of the original profile sidebar and ID card. */
+.guest-screen .guest-layout {
+  margin: auto;
+  width: min(94%, 940px);
+  height: min(92%, 530px);
+  display: grid;
+  grid-template-columns: 24% minmax(0, 1fr);
+  gap: clamp(8px, 2vw, 24px);
+  font: clamp(13px, 2vw, 18px) VCR, monospace;
+}
+.guest-layout .profile-sidebar {
+  flex-direction: column;
+  min-width: 0;
+  width: 100%;
+  padding: clamp(5px, 1vw, 14px);
+  overflow-y: auto;
+}
+.guest-layout .profile-sidebar button {
+  font: inherit;
+  text-transform: uppercase;
+  min-height: 44px;
+  min-width: 0;
+  width: 100%;
+  padding: 6px 2px !important;
+  white-space: normal;
+  text-align: center;
+}
+.guest-layout .profile-panel { padding: clamp(12px, 3vh, 28px) !important; min-height: 0; touch-action: pan-y; }
+.guest-layout img { image-rendering: pixelated; }
+.guest-layout .id-card-header { gap: 14px !important; align-items: center !important; margin-bottom: 2vh !important; padding-bottom: 2vh !important; }
+.guest-layout #profile-username { font-size: clamp(23px, 6vh, 38px) !important; }
+.guest-layout .id-card-avatar { width: clamp(48px, 16vh, 96px) !important; height: auto !important; aspect-ratio: 1; flex-shrink: 0; }
+.guest-layout h2 { font: clamp(21px, 5vh, 36px) var(--font-display); overflow-wrap: anywhere; color: #241308; margin: 4px 0; }
+.guest-layout small { color: #5c392a; font-size: .9em; }
+.guest-layout table { width: 100%; font: inherit; border-collapse: collapse; text-align: right; }
+.guest-layout td, .guest-layout th { padding: clamp(4px, 1.4vh, 12px) 2px; border-bottom: 1px solid #967867; }
+.guest-layout th { text-transform: uppercase; font-weight: normal; background: #35251c; color: #ffebd5; padding-inline: 6px; }
+.guest-layout tr > :first-child { text-align: left; }
+.guest-layout p { margin: 2vh 0; line-height: 1.3; color: #43271c; }
+.guest-layout form:not([hidden]) { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+.guest-layout input[name="nickname"] {
+  display: block; width: 100%; min-height: 44px; background: #fff3df; padding: 6px;
+  color: #231608; border: 2px solid #35251c; font: 16px VCR, monospace; user-select: text;
+}
+.guest-save, .guest-list button {
+  min-height: 44px; font: inherit; color: #fff1dc; background: #35251c;
+  border: 2px solid #191009; padding: 6px 14px; cursor: pointer;
+}
+.guest-layout fieldset { grid-column: 1/-1; border: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(48px, 1fr)); gap: 5px; }
+.guest-layout legend { margin-bottom: 8px; }
+.guest-layout fieldset label { position: relative; cursor: pointer; }
+.guest-layout fieldset input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+.guest-layout fieldset img { display: block; width: 100%; aspect-ratio: 1; border: 3px solid transparent; }
+.guest-layout input:checked + img { border-color: #ffae22; outline: 2px solid #251608; }
+.guest-layout input:focus-visible + img { outline: 3px solid #934207; }
+.guest-error { color: #971919; grid-column: 1/-1; }
+.guest-list { display: grid; gap: 6px; }
+.guest-list button { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; text-align: left; }
+.guest-list button:disabled { background: #674e3c; color: #ffe299; cursor: default; }
+.guest-list img { width: 40px; height: 40px; }
+.guest-list button:enabled:hover, .guest-save:hover { background: #713813; }
+@media (max-width: 650px) {
+  .guest-layout #btn-profile-back::before { display: none; }
+  .guest-layout th { padding-inline: 2px; }
+  .guest-layout table { font-size: 12px; }
 }

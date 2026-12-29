@@ -187,6 +187,13 @@ class GestureController {
     state.emit('gesture:sampleAdded', { label, counts: this.classifier.getClassExampleCount() });
   }
 
+  getTrainingProgress() {
+    const counts = this.getSampleCounts();
+    const poses = ['up', 'down', 'left', 'right', 'idle'];
+    const ready = poses.filter(label => counts[label] >= 200).length;
+    return { ready, total: poses.length, complete: ready === poses.length };
+  }
+
   getSampleCounts() {
     if (!this.classifier) return {};
     return this.classifier.getClassExampleCount();

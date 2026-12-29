@@ -1,3 +1,5 @@
+import { guestKey } from '../utils/GuestSlot.js';
+
 // Cosine KNN on unit vectors, compatible with the original TF.js dataset.
 const DIM = 63;
 function unit(features) {
@@ -9,7 +11,7 @@ function unit(features) {
 // Basic IndexedDB Promisified wrapper for model persistence
 const DB_NAME = 'BataTakboGestureDB';
 const STORE_NAME = 'models';
-const MODEL_KEY = 'custom_knn_v1';
+const MODEL_KEY = guestKey('custom_knn_v1');
 
 async function getDB() {
   return new Promise((resolve, reject) => {
@@ -52,7 +54,7 @@ async function clearIDB() {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     db.close();
     const store = tx.objectStore(STORE_NAME);
-    store.clear();
+    store.delete(MODEL_KEY);
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error);
   });
@@ -82,10 +84,12 @@ export class GestureClassifier {
   async predict(features) {
     const input = unit(features);
     const nearest = [];
+    const best = new Map();
     if (input) for (const [label, rows] of this.samples) {
       for (const row of rows) {
         let score = 0;
         for (let i = 0; i < DIM; i++) score += input[i] * row[i];
+        if (score > (best.get(label) ?? -Infinity)) best.set(label, score);
         if (nearest.length === this.K_VALUE && score <= nearest.at(-1).score) continue;
         nearest.push({ score, label });
         nearest.sort((a, b) => b.score - a.score);
@@ -97,7 +101,16 @@ export class GestureClassifier {
     for (const { label } of nearest) votes[label] = (votes[label] || 0) + 1;
     const count = Math.max(...Object.values(votes));
     const winners = Object.keys(votes).filter(label => votes[label] === count);
-    return { label: winners.length === 1 ? winners[0] : 'idle', confidence: count / nearest.length };
+    // Four votes can agree even on an unfamiliar pose or duplicated samples.
+    // Reject distant inputs and near-ties across different directions.
+    const winner = winners[0];
+    const similarity = best.get(winner);
+    best.delete(winner);
+    if (winners.length !== 1 || similarity < 0.90 ||
+        similarity - Math.max(...best.values()) < 0.005) {
+      return { label: 'idle', confidence: 0 };
+    }
+    return { label: winner, confidence: count / nearest.length };
   }
 
   _dataset() {
