@@ -1,7 +1,7 @@
 {
   "name": "Bata, Takbo!",
   "short_name": "Bata Takbo",
-  "description": "A gesture-controlled boss-battle survival game. Dodge projectiles using your hand gestures!",
+  "description": "Dodge the Manananggal, Bungisngis and Kataw in a free Filipino folklore survival game. Play in your browser with touch, WASD or hand gestures. No sign-up.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

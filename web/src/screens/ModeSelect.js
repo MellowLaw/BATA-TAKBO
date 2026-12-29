@@ -1,3 +1,4 @@
+import { art } from '../utils/art.js';
 /**
  * ModeSelect — Choose between Normal and Normal Mode (wave replay) for a chapter.
  * Uses the same flip-card mechanic as ChapterSelect.
@@ -29,10 +30,10 @@ export const ModeSelect = {
           <div class="ch-flip-wrapper unlocked" id="ms-card-normal" style="animation-delay: 0.08s">
             <div class="ch-flip-inner">
               <div class="ch-face ch-face--back">
-                <img src="/assets/ui/chapter-selection/chapter-back.png" alt="Normal" />
+                <img src="${art('/assets/ui/chapter-selection/chapter-back.png')}" alt="Normal" />
               </div>
               <div class="ch-face ch-face--front">
-                <img src="/assets/ui/chapter-selection/normal_mode.png" alt="Normal Mode" style="width: 100%; height: 100%; object-fit: cover; border-radius: 10px;" />
+                <img src="${art('/assets/ui/chapter-selection/normal_mode.png')}" alt="Normal Mode" style="width: 100%; height: 100%; object-fit: cover; border-radius: 10px;" />
               </div>
             </div>
           </div>
@@ -41,11 +42,11 @@ export const ModeSelect = {
           <div class="ch-flip-wrapper ${chapterCleared ? 'unlocked' : 'locked'}" id="ms-card-inf" style="animation-delay: 0.2s">
             <div class="ch-flip-inner">
               <div class="ch-face ch-face--back">
-                <img src="/assets/ui/chapter-selection/chapter-back.png" alt="Normal Mode" />
+                <img src="${art('/assets/ui/chapter-selection/chapter-back.png')}" alt="Normal Mode" />
               </div>
               <div class="ch-face ch-face--front">
                 ${chapterCleared ? `
-                  <img src="/assets/ui/chapter-selection/endless_mode.png" alt="Normal Mode" style="width: 100%; height: 100%; object-fit: cover; border-radius: 10px;" />
+                  <img src="${art('/assets/ui/chapter-selection/endless_mode.png')}" alt="Endless Mode" style="width: 100%; height: 100%; object-fit: cover; border-radius: 10px;" />
                 ` : `
                   <div style="width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--bg-secondary); border: 2px solid var(--text-primary); border-radius: 10px; gap: 10px; box-sizing: border-box;">
                     <div style="font-size:clamp(1.5rem,3vw,2.5rem); color:var(--text-secondary); line-height:1;">🔒</div>

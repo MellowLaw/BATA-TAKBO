@@ -1,3 +1,4 @@
+import { art } from '../utils/art.js';
 /**
  * GameScreen — The bridge between the web UI and the Phaser Engine
  */
@@ -72,7 +73,7 @@ export const GameScreen = {
         <div id="pause-menu" class="hidden" style="
           position: absolute;
           top: 0; left: 0; right: 0; bottom: 0;
-          background-image: url('/assets/ui/backgrounds/paused_background.png');
+          background-image: url('${art('/assets/ui/backgrounds/paused_background.png')}');
           background-size: cover;
           background-position: center;
           z-index: 100;
@@ -168,6 +169,8 @@ export const GameScreen = {
     this.unsubFailure = state.on('game:load_failed', failed);
     let scenesReady = false;
     this.unsubGameReady = state.on('game:scene_created', () => {
+      this.unsubProgress?.();
+      this.unsubProgress = null;
       scenesReady = true;
       this._onWindowResize();
       this._pauseIfObscured?.();
@@ -358,6 +361,7 @@ export const GameScreen = {
         }
         state.set('settings', s);
         state.saveSettings();
+        audioManager.updateVolume();
         _updateMusicBtn();
       });
     }

@@ -1,3 +1,4 @@
+import { art } from '../utils/art.js';
 /**
  * MainMenu — The main menu screen
  * Features animated background, floating title, and glowing menu buttons
@@ -17,7 +18,7 @@ export const MainMenu = {
   render() {
     return `
       <div class="main-menu screen">
-        <video class="main-menu__video" poster="/assets/ui/backgrounds/background.png" preload="none" loop muted playsinline style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0;"></video>
+        <video class="main-menu__video" poster="${art('/assets/ui/backgrounds/background.png')}" preload="none" loop muted playsinline style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0;"></video>
         <div class="main-menu__bg" style="background-image: none;"></div>
         <div class="main-menu__content">
           <div class="main-menu__title-wrapper">
@@ -72,8 +73,10 @@ export const MainMenu = {
       video.play().catch(() => {});
     };
     if (touch) {
-      if (!navigator.connection?.saveData) {
-        this.videoTimer = setTimeout(animateMenu, 3000);
+      // Never start a 17 MB movie behind the rotate prompt or on cellular.
+      if (navigator.connection?.type === 'wifi' && !navigator.connection.saveData &&
+          matchMedia('(orientation: landscape)').matches) {
+        this.videoTimer = setTimeout(animateMenu, 8000);
       }
       el.addEventListener('pointerdown', e => {
         if (!e.target.closest('#btn-play')) this._startMusic();

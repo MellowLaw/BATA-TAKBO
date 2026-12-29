@@ -198,7 +198,7 @@ export class HUDScene extends Phaser.Scene {
     }).setOrigin(0.5, 0);
 
     // *** BOSS ANIMATED SPRITE — rendered HERE in HUDScene so it's visible ***
-    // The boss_idle and boss_ult_attack spritesheets were loaded by GameScene.
+    // GameScene preloads the idle portrait for the first frame.
     const bossCenterX = bossBoxBaseX + bossBoxW / 2;
     const bossCenterY = bossBoxY + bossBoxH / 2;
 
@@ -227,30 +227,29 @@ export class HUDScene extends Phaser.Scene {
         });
       }
     }
-    // Create chapter-specific ult attack animations (check individually)
-    if (isCh1 && !this.anims.exists('anim_boss_ult_attack')) {
-      this.anims.create({
-        key: 'anim_boss_ult_attack',
-        frames: this.anims.generateFrameNumbers('boss_ult_attack', { start: 0, end: 56 }),
-        frameRate: 12,
-        repeat: 0
-      });
-    }
-    if (isCh2 && !this.anims.exists('anim_boss_ch2_ult_attack')) {
-      this.anims.create({
-        key: 'anim_boss_ch2_ult_attack',
-        frames: this.anims.generateFrameNumbers('boss_ch2_ult_attack', { start: 0, end: 35 }),
-        frameRate: 12,
-        repeat: 0
-      });
-    }
-    if (isCh3 && !this.anims.exists('anim_boss_ch3_ult_attack')) {
-      this.anims.create({
-        key: 'anim_boss_ch3_ult_attack',
-        frames: this.anims.generateFrameNumbers('boss_ch3_ult_attack', { start: 0, end: 29 }),
-        frameRate: 12,
-        repeat: 0
-      });
+    // Only the portrait changes during an ultimate. Keep the idle portrait
+    // until its alternate animation arrives, without delaying attack cues.
+    const ultimate = {
+      1: ['boss_ult_attack', '/assets/entity/boss/chapter1/chapter-1-attack-sprite.png', 336, 189, 56],
+      2: ['boss_ch2_ult_attack', '/assets/entity/boss/chapter2/chapter-2-attack-sprite.png', 672, 378, 35],
+      3: ['boss_ch3_ult_attack', '/assets/entity/boss/chapter3/chapter-3-attack-sprite.png', 672, 378, 29]
+    }[this.chapterId];
+    if (ultimate) {
+      const [key, url, frameWidth, frameHeight, end] = ultimate;
+      const register = () => {
+        if (!this.textures.exists(key) || this.anims.exists('anim_' + key)) return;
+        this.anims.create({
+          key: 'anim_' + key,
+          frames: this.anims.generateFrameNumbers(key, { start: 0, end }),
+          frameRate: 12, repeat: 0
+        });
+      };
+      if (this.textures.exists(key)) register();
+      else {
+        this.load.once('complete', register);
+        this.load.spritesheet(key, url, { frameWidth, frameHeight });
+        this.load.start();
+      }
     }
 
     // Create boss sprite with fallback if texture fails to load

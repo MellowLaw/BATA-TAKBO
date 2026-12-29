@@ -2,7 +2,7 @@
 // Network first for the shell. Cache versioned assets on demand.
 
 // Bump on every code-changing deploy so clients evict stale caches.
-const CACHE_NAME = 'bata-takbo-v19';
+const CACHE_NAME = 'bata-takbo-v20';
 
 // Cache chapter content on demand, without competing with the first play.
 const STATIC_ASSETS = [

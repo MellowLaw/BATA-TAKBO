@@ -1,3 +1,4 @@
+import { art } from '../utils/art.js';
 /**
  * CharacterSelect — Two-step full-screen flow matching the chapter-select style.
  * Step 1: Choose Your Vessel (character portrait)
@@ -26,7 +27,7 @@ export const CharacterSelect = {
           <div class="cs-items">
             <div class="cs-item" data-gender="male" style="animation-delay:0.08s">
               <div class="cs-portrait">
-                <img class="cs-portrait-img" src="/assets/ui/m.png" alt="Jose" draggable="false" />
+                <img class="cs-portrait-img" src="${art('/assets/ui/m.png')}" alt="Jose" draggable="false" />
               </div>
               <span class="cs-name">Jose</span>
               <span class="cs-tag">Ang Matapang na <br> mandirigma ng Purok 1</span>
@@ -34,7 +35,7 @@ export const CharacterSelect = {
 
             <div class="cs-item" data-gender="female" style="animation-delay:0.18s">
               <div class="cs-portrait">
-                <img class="cs-portrait-img" src="/assets/ui/w.png" alt="Maria" draggable="false" />
+                <img class="cs-portrait-img" src="${art('/assets/ui/w.png')}" alt="Maria" draggable="false" />
               </div>
               <span class="cs-name">Maria</span>
               <span class="cs-tag">Ang Matalinong at Mautak na <br> marilag ng San Sinukob</span>
@@ -51,13 +52,13 @@ export const CharacterSelect = {
 
           <div class="cs-items">
             <div class="cs-item cs-item--ctrl" data-control="gesture" style="animation-delay:0.08s">
-              <img class="cs-ctrl-icon" src="/assets/ui/hand_gesture.png" alt="Hand Gesture" draggable="false" />
+              <img class="cs-ctrl-icon" src="${art('/assets/ui/hand_gesture.png')}" alt="Hand Gesture" draggable="false" />
               <span class="cs-name">Hand Gesture</span>
               <span class="cs-tag">Camera-based</span>
             </div>
 
             <div class="cs-item cs-item--ctrl" data-control="keyboard" style="animation-delay:0.18s">
-              <img class="cs-ctrl-icon" src="/assets/ui/keyboard_gesture.png" alt="Keyboard" draggable="false" />
+              <img class="cs-ctrl-icon" src="${art('/assets/ui/keyboard_gesture.png')}" alt="Keyboard" draggable="false" />
               <span class="cs-name">Keyboard / D-Pad</span>
               <span class="cs-tag">WASD, arrows or touch</span>
             </div>

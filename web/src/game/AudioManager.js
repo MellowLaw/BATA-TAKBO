@@ -195,18 +195,6 @@ class AudioManager {
   loadChapterSFX(scene, chapterId) {
     const basePath = '/assets/audio/sd';
     const bgmPath = '/assets/audio';
-    
-    // Load background music
-    if (scene.isEndless || scene.isInfMode || chapterId === 4) {
-      scene.load.audio('bg_music', `${bgmPath}/bg-inf.mp3`);
-    } else if (chapterId === 1) {
-      scene.load.audio('bg_music', `${bgmPath}/chapter-1-bg.mp3`);
-    } else if (chapterId === 2) {
-      scene.load.audio('bg_music', `${bgmPath}/chapter-2-bg.mp3`);
-    } else if (chapterId === 3) {
-      scene.load.audio('bg_music', `${bgmPath}/chapter-3-bg.mp3`);
-    }
-
     // Shared loot SFX (all chapters)
     // Bawang (Garlic/Lives Up) - magical buff sounds
     scene.load.audio('bawang_spawn', `${basePath}/MAGAngl_BUFF-Buff Drop_HY_PC-001.ogg`);
@@ -483,6 +471,24 @@ class AudioManager {
     }
   }
 
+  // Load the soundtrack after the first playable frame. Keep cues and VO
+  // in the initial batch, so gameplay never waits for a full music track.
+  startChapterMusic(scene) {
+    const track = scene.isEndless || scene.isInfMode || scene.chapterId === 4
+      ? 'bg-inf' : 'chapter-' + scene.chapterId + '-bg';
+    const play = () => {
+      if (this.scene !== scene || scene.isGameOver || !scene.scene.isActive()) return;
+      this.playMusic('bg_music');
+    };
+    if (scene.cache.audio.exists('bg_music')) return play();
+    scene.load.once('filecomplete-audio-bg_music', () => {
+      if (scene.scene.isPaused()) scene.events.once('resume', play);
+      else play();
+    });
+    scene.load.audio('bg_music', '/assets/audio/' + track + '.mp3');
+    scene.load.start();
+  }
+
   /**
    * Play background music
    * @param {string} key - The sound key for the music
@@ -520,7 +526,7 @@ class AudioManager {
    * @param {number} duration - Fade duration in ms
    */
   pauseMusicWithFade(duration = 500) {
-    if (!this.currentMusic || this.muted) return;
+    if (!this.currentMusic) return;
     if (!this.currentMusic.isPlaying) return;
     
     // Prevent overlapping fades
@@ -547,7 +553,7 @@ class AudioManager {
         if (this.currentMusic) {
           this.currentMusic.pause();
           // Restore volume for when it resumes
-          this.currentMusic.setVolume(this.muted ? 0 : this.musicVolume * 0.4);
+          this.currentMusic.setVolume(this.muted ? 0 : this.musicVolume * 0.25);
         }
       }
     }, stepTime);
@@ -558,7 +564,7 @@ class AudioManager {
    * @param {number} duration - Fade duration in ms
    */
   resumeMusicWithFade(duration = 500) {
-    if (!this.currentMusic || this.muted) return;
+    if (!this.currentMusic) return;
     
     // Prevent overlapping fades
     if (this._fadeInterval) {
@@ -566,11 +572,12 @@ class AudioManager {
       this._fadeInterval = null;
     }
     
+    if (!this.currentMusic.isPaused) return this.updateVolume();
     if (this.currentMusic.isPaused) {
       this.currentMusic.setVolume(0);
       this.currentMusic.resume();
       
-      const targetVolume = this.musicVolume * 0.4;
+      const targetVolume = this.muted ? 0 : this.musicVolume * 0.25;
       const steps = 10;
       const stepVol = targetVolume / steps;
       const stepTime = duration / steps;
@@ -656,6 +663,7 @@ class AudioManager {
     this.muted = muted;
     if (this.scene && this.scene.sound) {
       this.scene.sound.mute = muted;
+      this.updateVolume();
     }
   }
 }

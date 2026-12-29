@@ -1,3 +1,4 @@
+import { art } from '../utils/art.js';
 /**
  * ChapterSelect — Chapter selection screen with tarot card flip mechanic
  */
@@ -31,10 +32,10 @@ export const ChapterSelect = {
              style="animation-delay: ${i * 0.12}s">
           <div class="ch-flip-inner">
             <div class="ch-face ch-face--back">
-              <img src="${backImg}" alt="Chapter ${ch.id}" />
+              <img src="${art(backImg)}" alt="Chapter ${ch.id}" />
             </div>
             <div class="ch-face ch-face--front">
-              <img class="ch-front-static" src="${frontImg}" alt="${ch.name}" />
+              <img class="ch-front-static" src="${art(frontImg)}" alt="${ch.name}" />
               ${isUnlocked ? `<canvas class="ch-front-idle-canvas" data-idle="${idleImg}"></canvas>` : ''}
             </div>
           </div>

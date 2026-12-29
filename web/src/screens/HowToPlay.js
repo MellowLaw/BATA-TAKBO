@@ -1,3 +1,4 @@
+import { art } from '../utils/art.js';
 /**
  * HowToPlay — Tutorial screen showing game instructions
  * Uses assets from /assets/ui/tutorials/
@@ -79,7 +80,7 @@ export const HowToPlay = {
 
     const loadSlide = i => {
       const image = slides[i]?.querySelector('img');
-      if (image && !image.hasAttribute('src')) image.src = image.dataset.src;
+      if (image && !image.hasAttribute('src')) image.src = art(image.dataset.src);
     };
     const showSlide = (index) => {
       loadSlide(index);

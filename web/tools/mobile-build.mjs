@@ -77,6 +77,43 @@ async function worker() {
 await Promise.all([worker(), worker(), worker()]);
 console.log('Verified lossless WebP replacements:',paths.size);
 const rewrite = code => code.replace(/\/assets\/[^"'`\n]+?\.png/gi, url => paths.get(url) ?? url);
+// Phone layouts render these illustrations far below their source dimensions.
+// Keep original desktop assets and every animation frame. Only resize still art.
+const mobileArt = {};
+for (const {file,url} of [...assets]) {
+  if (!url.startsWith('/assets/ui/') || !url.endsWith('.webp')) continue;
+  const path = url.slice('/assets/ui/'.length);
+  let size;
+  if (/^tutorials\/tuts/.test(path)) size = 960;
+  else if (/^backgrounds\//.test(path)) size = 1280;
+  else if (/^chapter-selection\/[^/]+\.webp$/.test(path)) size = 560;
+  else if (/^(m|w|hand_gesture|keyboard_gesture)\.webp$/.test(path)) size = 420;
+  else if (/^game-ui\/grid-second-bg/.test(path)) size = 1280;
+  else if (/^game-ui\/grid\d?\.webp$/.test(path)) size = 720;
+  else if (/^game-ui\/red_tile\.webp$/.test(path)) size = 192;
+  else if (/^game-ui\/blood-screen\//.test(path)) size = 1024;
+  else continue;
+  const dest = file + '.' + size + '.webp';
+  try { await stat(dest); }
+  catch {
+    await sharp(file).resize(size,size,{fit:'inside',withoutEnlargement:true})
+      .webp({lossless:true}).toFile(dest);
+  }
+  if ((await stat(dest)).size >= (await stat(file)).size) continue;
+  mobileArt[url] = '/assets/phone/' + path;
+  assets.push({file:dest,url:mobileArt[url]});
+}
+const phoneQuery = '(pointer: coarse) and (max-width: 1024px) and (max-height: 1024px)';
+function responsiveCss(css) {
+  const overrides = [];
+  const result = css.replace(/url\(['"]?(\/assets\/ui\/backgrounds\/[^)'"]+)['"]?\)/g, (full,url) => {
+    if (!mobileArt[url]) return full;
+    const key = '--phone-art-' + overrides.length;
+    overrides.push(key + ':url("' + mobileArt[url] + '")');
+    return 'var(' + key + ',' + full + ')';
+  });
+  return result + '@media ' + phoneQuery + '{:root{' + overrides.join(';') + '}}';
+}
 // Let Vite resolve generated CSS images against the same files we ship.
 const publicDir = join(cache, 'public');
 for (const {file,url} of assets) {
@@ -89,11 +126,13 @@ const siteBuild = process.argv.includes('--site');
 const outDir = siteBuild ? 'dist' : 'dist-mobile';
 await build({
   publicDir,
+  define: { __PHONE_ART__: JSON.stringify(mobileArt), __PHONE_QUERY__: JSON.stringify(phoneQuery) },
   build:{outDir,copyPublicDir:false},
   plugins:[{
     name:'guest-assets',enforce:'pre',
     transformIndexHtml: {order:'pre',handler: rewrite},
     transform(code,id) {
+      if (id.endsWith('/src/index.css')) return responsiveCss(rewrite(code));
       if (id.replaceAll('\\','/').includes('/src/') && /\.(js|css)$/.test(id)) return rewrite(code);
     }
   }]

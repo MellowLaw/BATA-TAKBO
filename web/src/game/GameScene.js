@@ -1,3 +1,4 @@
+import { art } from '../utils/art.js';
 import * as Phaser from 'phaser';
 import { state } from '../utils/StateManager.js';
 import { chapterTotal, endlessPoints, nextCombo } from './Scoring.js';
@@ -37,28 +38,28 @@ export class GameScene extends Phaser.Scene {
     });
     this.cameras.main.setBackgroundColor('#0a0a1a');
     if (this.chapterId === 2) {
-      this.load.image('grid_bg', '/assets/ui/game-ui/grid2.png');
+      this.load.image('grid_bg', art('/assets/ui/game-ui/grid2.png'));
     } else if (this.chapterId === 3) {
-      this.load.image('grid_bg', '/assets/ui/game-ui/grid3.png');
+      this.load.image('grid_bg', art('/assets/ui/game-ui/grid3.png'));
     } else {
-      this.load.image('grid_bg', '/assets/ui/game-ui/grid.png');
+      this.load.image('grid_bg', art('/assets/ui/game-ui/grid.png'));
     }
     if (this.chapterId === 2) {
-      this.load.image('grid_panel_bg', '/assets/ui/game-ui/grid-second-bg-chapter2.png');
+      this.load.image('grid_panel_bg', art('/assets/ui/game-ui/grid-second-bg-chapter2.png'));
     } else if (this.chapterId === 3) {
-      this.load.image('grid_panel_bg', '/assets/ui/game-ui/grid-second-bg-chapter3.png');
+      this.load.image('grid_panel_bg', art('/assets/ui/game-ui/grid-second-bg-chapter3.png'));
     } else {
-      this.load.image('grid_panel_bg', '/assets/ui/game-ui/grid-second-bg.png');
+      this.load.image('grid_panel_bg', art('/assets/ui/game-ui/grid-second-bg.png'));
     }
     this.load.image('boss_frame', '/assets/ui/game-ui/boss-frame.png');
-    this.load.image('red_tile', '/assets/ui/game-ui/red_tile.png');
+    this.load.image('red_tile', art('/assets/ui/game-ui/red_tile.png'));
     
     // For practice tutorial, use chapter select background (neutral, no spoilers)
     // For regular game, use the left panel background
     if (this.isPracticeTutorial) {
-      this.load.image('left_panel_bg', '/assets/ui/backgrounds/chapterselect_background.png');
+      this.load.image('left_panel_bg', art('/assets/ui/backgrounds/chapterselect_background.png'));
     } else {
-      this.load.image('left_panel_bg', '/assets/ui/backgrounds/left_panel.png');
+      this.load.image('left_panel_bg', art('/assets/ui/backgrounds/left_panel.png'));
     }
 
     // Player sprites: load based on selected character
@@ -87,7 +88,6 @@ export class GameScene extends Phaser.Scene {
     if (!this.isPracticeTutorial) {
       if (this.chapterId === 1 || this.chapterId === 4) {
         this.load.spritesheet('boss_idle', '/assets/entity/boss/chapter1/chapter-1-idle-sprite.png', { frameWidth: 288, frameHeight: 162 });
-        this.load.spritesheet('boss_ult_attack', '/assets/entity/boss/chapter1/chapter-1-attack-sprite.png', { frameWidth: 336, frameHeight: 189 });
 
         // Two vertical strips preserve the 75 original frames in playback order.
         this.load.spritesheet('dark_blood_0', '/assets/projectiles/chapter-1/dark-blood.png', { frameWidth: 16, frameHeight: 16 });
@@ -117,7 +117,6 @@ export class GameScene extends Phaser.Scene {
     } else if (this.chapterId === 2) {
       // ===== CHAPTER 2: BUNGISNGIS ASSETS =====
       this.load.spritesheet('boss_idle', '/assets/entity/boss/chapter2/chapter-2-idle-sprite.png', { frameWidth: 672, frameHeight: 378 });
-      this.load.spritesheet('boss_ch2_ult_attack', '/assets/entity/boss/chapter2/chapter-2-attack-sprite.png', { frameWidth: 672, frameHeight: 378 });
 
       // Attack projectiles
       this.load.spritesheet('ch2_beeswarm', '/assets/projectiles/chapter-2/bee-swarm.png', { frameWidth: 192, frameHeight: 192 });
@@ -144,7 +143,6 @@ export class GameScene extends Phaser.Scene {
     } else if (this.chapterId === 3) {
       // ===== CHAPTER 3: KATAW ASSETS =====
       this.load.spritesheet('boss_idle', '/assets/entity/boss/chapter3/chapter-3-idle-sprite.png', { frameWidth: 672, frameHeight: 378 });
-      this.load.spritesheet('boss_ch3_ult_attack', '/assets/entity/boss/chapter3/chapter-3-attack-sprite.png', { frameWidth: 672, frameHeight: 378 });
       
       // Blue FX (129x32 strip → 4 frames of 32x32)
       this.load.spritesheet('ch3_fx_bubble',    '/assets/projectiles/chapter-3/blue/blue5.png',  { frameWidth: 32, frameHeight: 32 });
@@ -304,10 +302,10 @@ export class GameScene extends Phaser.Scene {
     this.load.spritesheet('villain_hp_up', '/assets/fx/villain_hpUP.png', { frameWidth: 64, frameHeight: 64 });
 
     // Blood screen overlays (low HP warnings on right panel)
-    this.load.image('blood_screen_2left', '/assets/ui/game-ui/blood-screen/2left.png');
-    this.load.image('blood_screen_1_5left', '/assets/ui/game-ui/blood-screen/1.5left.png');
-    this.load.image('blood_screen_1left', '/assets/ui/game-ui/blood-screen/1left.png');
-    this.load.image('blood_screen_halfleft', '/assets/ui/game-ui/blood-screen/halfleft.png');
+    this.load.image('blood_screen_2left', art('/assets/ui/game-ui/blood-screen/2left.png'));
+    this.load.image('blood_screen_1_5left', art('/assets/ui/game-ui/blood-screen/1.5left.png'));
+    this.load.image('blood_screen_1left', art('/assets/ui/game-ui/blood-screen/1left.png'));
+    this.load.image('blood_screen_halfleft', art('/assets/ui/game-ui/blood-screen/halfleft.png'));
 
     // Load chapter-specific SFX via AudioManager
     audioManager.loadChapterSFX(this, this.chapterId);
@@ -331,8 +329,7 @@ export class GameScene extends Phaser.Scene {
     // Initialize AudioManager with this scene
     audioManager.init(this);
 
-    // Play background music (loaded based on chapterId in preload)
-    audioManager.playMusic('bg_music');
+    this.time.delayedCall(50, () => audioManager.startChapterMusic(this));
 
     // Play initial random player VO after 3 seconds (game start)
     this.time.delayedCall(3000, () => {
