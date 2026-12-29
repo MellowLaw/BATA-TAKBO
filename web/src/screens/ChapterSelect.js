@@ -6,6 +6,7 @@ import { state } from '../utils/StateManager.js';
 
 export const ChapterSelect = {
   render() {
+    this.autoPlay = matchMedia('(hover: none), (pointer: coarse)').matches;
     const progress = state.get('chapterProgress') || {};
     const unlocked = progress.chaptersUnlocked || [1];
     const completed = progress.chaptersCompleted || [];
@@ -70,17 +71,32 @@ export const ChapterSelect = {
       window.__screenManager.back();
     });
 
-    // Card interactions - click navigates to game (CSS :hover handles flip)
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     el.querySelectorAll('.ch-flip-wrapper.unlocked').forEach(card => {
       const canvas = card.querySelector('.ch-front-idle-canvas');
-      // A full card sheet is 16–17 MB. Fetch it only for an actual hover.
-      if (canvas && window.matchMedia('(hover: hover)').matches) {
+      const loop = this.autoPlay && typeof __CARD_LOOPS__ !== 'undefined' && __CARD_LOOPS__[canvas.dataset.idle];
+      if (loop && !reducedMotion) {
+        // Keep the static face visible and tappable even on a failed download.
+        const img = new Image();
+        img.alt = '';
+        img.fetchPriority = 'low';
+        img.onload = () => {
+          canvas.replaceWith(img);
+          card.classList.add('idle-ready');
+        };
+        img.src = loop;
+        this._animations.add(() => {
+          img.onload = null;
+          if (!img.isConnected) img.removeAttribute('src');
+        });
+      } else if (!reducedMotion) {
+        // Desktop hover and development builds use the source sheet.
         const ctx = canvas.getContext('2d');
         const img = new Image();
         let raf, start;
         const animate = now => {
           start ??= now;
-          const frame = Math.floor((now - start) / 70) % 100;
+          const frame = Math.floor((now - start) / 70) % 102;
           const w = img.width / 11, h = img.height / 10;
           ctx.clearRect(0, 0, canvas.width, canvas.height);
           ctx.drawImage(img, (frame % 11) * w, Math.floor(frame / 11) * h,
@@ -88,23 +104,29 @@ export const ChapterSelect = {
           raf = requestAnimationFrame(animate);
         };
         const stop = () => {
+          card.classList.remove('idle-ready');
           cancelAnimationFrame(raf);
           raf = start = undefined;
         };
         const play = () => {
-          if (!raf && card.isConnected && card.matches(':hover')) raf = requestAnimationFrame(animate);
+          if (!raf && card.isConnected && (this.autoPlay || card.matches(':hover'))) {
+            card.classList.add('idle-ready');
+            raf = requestAnimationFrame(animate);
+          }
         };
         img.onload = () => {
           canvas.width = img.width / 11;
           canvas.height = img.height / 10;
-          card.classList.add('idle-ready');
           play();
         };
-        card.addEventListener('mouseenter', () => {
-          if (!img.src) img.src = canvas.dataset.idle;
-          else if (img.naturalWidth) play();
-        });
-        card.addEventListener('mouseleave', stop);
+        if (this.autoPlay) img.src = canvas.dataset.idle;
+        else {
+          card.addEventListener('mouseenter', () => {
+            if (!img.src) img.src = canvas.dataset.idle;
+            else if (img.naturalWidth) play();
+          });
+          card.addEventListener('mouseleave', stop);
+        }
         this._animations.add(() => { img.onload = null; stop(); });
       }
 

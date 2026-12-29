@@ -80,6 +80,30 @@ const rewrite = code => code.replace(/\/assets\/[^"'`\n]+?\.png/gi, url => paths
 // Phone layouts render these illustrations far below their source dimensions.
 // Keep original desktop assets and every animation frame. Only resize still art.
 const mobileArt = {};
+// Touch cards loop without hover. Pack every second frame of the 102-frame
+// sheets at twice the frame duration so the loop keeps its original pace.
+const cardLoops = {};
+for (const {file,url} of [...assets]) {
+  if (!url.includes('/chapter-select-idle/')) continue;
+  const width = 168, pageHeight = 288, pages = 51;
+  const sheet = await sharp(file).resize(width * 11, pageHeight * 10, {fit:'fill'})
+    .ensureAlpha().raw().toBuffer();
+  const pixels = Buffer.alloc(width * pageHeight * pages * 4);
+  for (let page = 0; page < pages; page++) {
+    const frame = page * 2;
+    for (let y = 0; y < pageHeight; y++) {
+      const row = Math.floor(frame / 11) * pageHeight + y;
+      const offset = (row * 11 + frame % 11) * width * 4;
+      sheet.copy(pixels, (page * pageHeight + y) * width * 4, offset, offset + width * 4);
+    }
+  }
+  const dest = join(cache, 'card-' + url.split('/').pop() + '.webp');
+  const raw = {width, height:pageHeight * pages, pageHeight, channels:4};
+  const info = await sharp(pixels, {raw}).webp({quality:82, loop:0, delay:140}).toFile(dest);
+  if (info.pages !== pages) throw new Error('Incomplete card animation: ' + url);
+  cardLoops[url] = url.replace('/ui/', '/phone/').replace(/\.png$/, '.webp');
+  assets.push({file:dest,url:cardLoops[url]});
+}
 for (const {file,url} of [...assets]) {
   if (!url.startsWith('/assets/ui/') || !url.endsWith('.webp')) continue;
   const path = url.slice('/assets/ui/'.length);
@@ -136,6 +160,7 @@ const outDir = siteBuild ? 'dist' : 'dist-mobile';
 await build({
   publicDir,
   define: {
+    __CARD_LOOPS__: JSON.stringify(cardLoops),
     __PHONE_ART__: JSON.stringify(mobileArt),
     __PHONE_QUERY__: JSON.stringify(phoneQuery),
     __DPAD_IMAGES__: JSON.stringify(dpadImages)

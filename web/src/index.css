@@ -1378,9 +1378,11 @@ a {
   cursor: default;
 }
 
-.ch-flip-wrapper:hover {
-  transform: scale(1.05);
-  z-index: 10;
+@media (hover: hover) and (pointer: fine) {
+  .ch-flip-wrapper:hover {
+    transform: scale(1.05);
+    z-index: 10;
+  }
 }
 
 /* Cards "dealt" out one by one — slight rotation + slide */
@@ -1419,8 +1421,12 @@ a {
   transform: rotateY(180deg);
 }
 
-/* Hover: flip to front (only for locked cards to peek, or mobile tapped cards) */
-.ch-flip-wrapper.locked:hover .ch-flip-inner,
+@media (hover: hover) and (pointer: fine) {
+  .ch-flip-wrapper.locked:hover .ch-flip-inner {
+    transform: rotateY(180deg);
+  }
+}
+
 .ch-flip-wrapper.flipped .ch-flip-inner {
   transform: rotateY(180deg);
 }
@@ -1460,6 +1466,12 @@ a {
   z-index: 2;
 }
 
+/* The backs and completed covers have an 84% tall printed area. */
+.ch-flip-wrapper[data-chapter] .ch-face--back img,
+.ch-flip-wrapper.completed .ch-front-static {
+  transform: scale(1.19);
+}
+
 .ch-face--front {
   transform: rotateY(180deg);
   z-index: 1;
@@ -1485,11 +1497,11 @@ a {
   image-rendering: pixelated;
 }
 
-.ch-flip-wrapper.idle-ready:hover .ch-front-static {
+.ch-flip-wrapper.idle-ready .ch-front-static {
   opacity: 0;
 }
 
-.ch-flip-wrapper.idle-ready:hover .ch-front-idle-canvas {
+.ch-flip-wrapper.idle-ready .ch-front-idle-canvas {
   opacity: 1;
 }
 
